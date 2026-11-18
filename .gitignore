@@ -30,3 +30,6 @@ apk/
 scratch/
 .agents/
 backup/
+.netlify
+# 旅遊行程網站（含訂房編號等私人資料，獨立部署到 Netlify，不推上 GitHub）
+trip/
