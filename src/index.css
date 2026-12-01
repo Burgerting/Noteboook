@@ -236,6 +236,13 @@ p {
   overflow-x: hidden;
 }
 
+.app-content.travel-mode {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 .sidebar-item {
   display: flex;
   align-items: center;

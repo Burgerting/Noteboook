@@ -1,0 +1,1586 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFCF6">
+<meta name="robots" content="noindex, nofollow">
+<title>我們的旅行手帳</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#FFFCF6; --ink:#3E3A39;
+  --coral:#F2A497; --yellow:#F6D27A; --blue:#A8D3E6; --green:#B9DAA5;
+  --line:3px solid var(--ink); --r:24px; --nav-h:58px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-padding-top:calc(var(--nav-h) + 12px)}
+body{font-family:"Huninn",system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;background:var(--paper);color:var(--ink);line-height:1.6;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+button:disabled{opacity:.45;cursor:not-allowed}
+a{color:inherit}
+
+/* ===== 固定選單 ===== */
+.nav{position:fixed;inset:0 0 auto 0;z-index:50;height:var(--nav-h);background:var(--paper);border-bottom:var(--line);display:flex;align-items:center;gap:8px;padding:0 10px}
+.nav-logo{flex:none;width:38px;height:38px}
+.nav-title{flex:1;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-links{flex:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:4px 2px}
+.nav-links::-webkit-scrollbar{display:none}
+.nav-links button{flex:none;font-size:14px;padding:4px 12px;border:2.5px solid var(--ink);border-radius:999px;background:var(--paper);transition:background .2s,transform .2s}
+.nav-links button.active{background:var(--yellow)}
+.nav-links button:active{transform:scale(.94)}
+.icon-btn{flex:none;width:38px;height:38px;border:2.5px solid var(--ink);border-radius:50%;display:grid;place-items:center;background:var(--paper);text-decoration:none}
+.icon-btn svg{width:22px;height:22px}
+.icon-btn.blue{background:var(--blue)}
+.icon-btn.yellow{background:var(--yellow)}
+.motion-btn[aria-pressed="true"]{background:var(--paper)}
+.pill-btn{flex:none;font-size:14px;padding:5px 14px;border:2.5px solid var(--ink);border-radius:999px;background:var(--yellow);box-shadow:2px 2px 0 var(--ink);white-space:nowrap}
+.pill-btn:active:not(:disabled){transform:translate(2px,2px);box-shadow:none}
+.pill-btn.paper{background:var(--paper)}
+.pill-btn.coral{background:var(--coral)}
+.pill-btn.green{background:var(--green)}
+
+main{max-width:720px;margin:0 auto;padding:calc(var(--nav-h) + 16px) 16px 48px}
+section{margin-bottom:36px}
+.sec-title{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:400;margin:0 4px 14px}
+.sec-title svg{width:44px;height:44px;flex:none}
+.sec-title small{font-size:13px;opacity:.7;margin-left:auto}
+.card{background:var(--paper);border:var(--line);border-radius:var(--r);box-shadow:4px 4px 0 var(--ink);padding:18px}
+.muted{opacity:.7}
+
+/* 載入／錯誤 */
+.state{padding:40px 10px;text-align:center}
+.state svg{width:90px;height:90px;display:block;margin:0 auto 10px}
+.banner{font-size:13px;padding:8px 12px;border:2.5px solid var(--ink);border-radius:16px;background:var(--yellow);margin-bottom:16px}
+
+/* ===== 行程列表 ===== */
+.shelf-head{display:flex;align-items:center;gap:14px;margin-bottom:20px}
+.shelf-head svg{width:84px;height:84px;flex:none}
+.shelf-head h1{font-size:26px;font-weight:400;line-height:1.3}
+.shelf-head p{font-size:14px;opacity:.75}
+.trip-grid{display:grid;gap:16px}
+.trip-card{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.trip-top{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:var(--line)}
+.trip-top svg{width:54px;height:54px;flex:none}
+.trip-top h2{font-size:18px;font-weight:400;line-height:1.35}
+.trip-top p{font-size:13px}
+.status{display:inline-block;font-size:12px;padding:0 10px;border:2px solid var(--ink);border-radius:999px;background:var(--paper);margin-top:2px}
+.trip-body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px;flex:1}
+.trip-tags{display:flex;flex-wrap:wrap;gap:6px}
+.trip-actions{display:flex;gap:8px;margin-top:auto}
+.trip-actions .pill-btn{flex:1;text-align:center}
+.new-card{border:3px dashed var(--ink);border-radius:var(--r);padding:26px 18px;text-align:center;background:var(--paper);width:100%}
+.new-card svg{width:56px;height:56px;display:block;margin:0 auto 6px}
+.new-card:hover{background:#FFF6E0}
+.section-label{font-size:15px;margin:22px 4px 10px;opacity:.75}
+
+/* ===== 首頁 ===== */
+.hero{padding:0;overflow:hidden}
+.hero svg{display:block;width:100%;height:auto;border-bottom:var(--line)}
+.hero-body{padding:18px 18px 20px;text-align:center}
+.hero-tags{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.hero-tag{display:inline-block;font-size:13px;padding:2px 12px;border:2.5px solid var(--ink);border-radius:999px;background:var(--green)}
+.hero-tag:nth-child(2n){background:var(--yellow)}
+.hero-tag:nth-child(3n){background:var(--blue)}
+.hero h1{font-size:28px;line-height:1.3;margin:10px 0 4px;font-weight:400;letter-spacing:.04em}
+.hero .date{font-size:15px;opacity:.8}
+.countdown{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.cd-box{border:var(--line);border-radius:18px;padding:8px 0 6px}
+.cd-box:nth-child(1){background:var(--coral)}
+.cd-box:nth-child(2){background:var(--yellow)}
+.cd-box:nth-child(3){background:var(--blue)}
+.cd-box:nth-child(4){background:var(--green)}
+.cd-num{font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
+.cd-unit{font-size:12px}
+.cd-msg{margin-top:12px;font-size:15px}
+.cd-label{margin-top:16px;font-size:14px}
+
+/* 插圖動畫 */
+.anim-cloud{animation:drift 9s ease-in-out infinite alternate}
+.anim-cloud.c2{animation-duration:12s;animation-delay:-4s}
+.anim-sun{transform-box:fill-box;transform-origin:center;animation:spin 30s linear infinite}
+.anim-tram{animation:tram 16s linear infinite}
+.anim-plane{animation:plane 18s linear infinite}
+.anim-hop{animation:hop 1.6s cubic-bezier(.3,0,.5,1) infinite}
+.anim-bob{transform-box:fill-box;transform-origin:50% 100%;animation:bob 2.6s ease-in-out infinite}
+.anim-float{animation:float 3.5s ease-in-out infinite}
+.anim-balloon{animation:balloon 6s ease-in-out infinite}
+.anim-sway{transform-box:fill-box;transform-origin:50% 100%;animation:sway 4s ease-in-out infinite}
+.anim-pulse{transform-box:fill-box;transform-origin:center;animation:pulse 1.8s ease-out infinite}
+.anim-puff{animation:puff 2.4s ease-out infinite}
+.anim-puff.p2{animation-delay:-1.2s}
+.anim-leaf{transform-box:fill-box;transform-origin:center;animation:fall 7s linear infinite}
+.anim-leaf.l2{animation-duration:9s;animation-delay:-3s}
+.anim-leaf.l3{animation-duration:8s;animation-delay:-6s}
+.anim-leaf.l4{animation-duration:10s;animation-delay:-1.5s}
+@keyframes drift{from{transform:translateX(-10px)}to{transform:translateX(14px)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tram{from{transform:translateX(-150px)}to{transform:translateX(420px)}}
+@keyframes plane{from{transform:translateX(-120px)}to{transform:translateX(440px)}}
+@keyframes hop{0%,100%{transform:translateY(0)}45%{transform:translateY(-14px)}60%{transform:translateY(-10px)}}
+@keyframes bob{0%,100%{transform:rotate(0)}50%{transform:rotate(-8deg)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes balloon{0%,100%{transform:translate(0,0)}50%{transform:translate(8px,-10px)}}
+@keyframes sway{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg)}}
+@keyframes pulse{0%{transform:scale(.6);opacity:.3}50%{opacity:1}100%{transform:scale(1.05);opacity:.4}}
+@keyframes puff{0%{transform:translate(0,4px);opacity:0}30%{opacity:1}100%{transform:translate(-6px,-10px);opacity:0}}
+@keyframes fall{0%{transform:translate(0,-30px) rotate(0);opacity:0}10%{opacity:1}90%{opacity:1}100%{transform:translate(-30px,220px) rotate(360deg);opacity:0}}
+
+/* ===== 航班＆交通 ===== */
+.flights{display:grid;gap:16px}
+.flight{padding:0;overflow:hidden}
+.flight-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 18px;border-bottom:var(--line)}
+.pill{display:inline-block;font-size:13px;padding:1px 10px;border:2.5px solid var(--ink);border-radius:999px;background:var(--paper);flex:none}
+.flight-route{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:16px 14px 6px;text-align:center}
+.code{font-size:32px;line-height:1;letter-spacing:.04em}
+.city{font-size:13px;opacity:.75}
+.ftime{font-size:20px;margin-top:4px}
+.ftime.muted{opacity:.45}
+.route-mid{width:92px}
+.route-mid svg{width:100%;height:auto}
+.dash{position:relative;border-top:3px dashed var(--ink);margin:12px 0}
+.dash::before,.dash::after{content:"";position:absolute;top:-14px;width:24px;height:24px;border:var(--line);border-radius:50%;background:var(--paper)}
+.dash::before{left:-14px}.dash::after{right:-14px}
+.flight-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:4px;padding:0 14px 16px;text-align:center}
+.flight-info dt,.kv dt{font-size:12px;opacity:.7}
+.flight-info dd{font-size:15px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;padding:14px 16px 16px;font-size:14px;align-items:baseline}
+.kv dt{font-size:13px}
+.hint{font-size:13px;margin:0 16px 16px;padding:8px 12px;border:2px dashed var(--ink);border-radius:14px}
+
+/* ===== 每日行程 ===== */
+.day-tabs{display:flex;gap:8px;overflow-x:auto;padding:8px 4px 10px;scrollbar-width:none}
+.day-tabs::-webkit-scrollbar{display:none}
+.day-tab{position:relative;flex:none;min-width:64px;border:var(--line);border-radius:18px;padding:6px 8px;text-align:center;background:var(--paper);transition:transform .2s}
+.day-tab b{display:block;font-weight:400;font-size:12px}
+.day-tab span{display:block;font-size:19px;line-height:1.2}
+.day-tab small{display:block;font-size:12px;opacity:.75}
+.day-tab i{position:absolute;top:-8px;right:-6px;font-style:normal;font-size:10px;line-height:1;padding:3px 5px;border:2px solid var(--ink);border-radius:999px;background:var(--coral)}
+.day-tab[aria-selected="true"]{background:var(--yellow);transform:translateY(-3px);box-shadow:3px 3px 0 var(--ink)}
+.day-head{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.day-head svg{width:64px;height:64px;flex:none}
+.day-head h3{font-size:19px;font-weight:400;line-height:1.35}
+.day-head p{font-size:13px;opacity:.75}
+.day-stay{display:flex;align-items:center;gap:8px;margin-top:14px;padding:8px 12px;border:2.5px solid var(--ink);border-radius:16px;background:#EEF6FA;font-size:14px}
+.day-stay svg{width:22px;height:22px;flex:none}
+.bounce{animation:bounceIn .55s cubic-bezier(.28,1.6,.5,1)}
+@keyframes bounceIn{0%{transform:translateY(18px) scale(.96);opacity:0}60%{transform:translateY(-6px) scale(1.01);opacity:1}100%{transform:none}}
+.timeline{list-style:none;position:relative;padding-left:26px}
+.timeline::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;border-left:3px dashed var(--ink)}
+.tl-item{position:relative;padding:0 0 16px}
+.tl-item:last-child{padding-bottom:0}
+.tl-dot{position:absolute;left:-26px;top:12px;width:20px;height:20px;border:var(--line);border-radius:50%;background:var(--paper)}
+.tl-item.has-time .tl-dot{top:4px}
+.tl-item.must .tl-dot{background:var(--coral)}
+.tl-time{font-size:14px;opacity:.75}
+.tl-card{border:2.5px solid var(--ink);border-radius:18px;padding:10px 12px;margin-top:2px}
+.tl-item.must .tl-card{background:#FDEBE7}
+.tl-title{font-size:16px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.must-badge{font-size:12px;padding:0 8px;border:2px solid var(--ink);border-radius:999px;background:var(--coral);display:inline-flex;align-items:center;gap:3px}
+.tl-note{font-size:14px;opacity:.85;margin-top:2px;white-space:pre-line}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.tags:empty{display:none}
+.tag{font-size:12px;padding:1px 9px;border:2px solid var(--ink);border-radius:999px;background:var(--paper)}
+.t-plane{background:var(--coral)}
+.t-car{background:var(--yellow)}
+.t-tram{background:var(--blue)}
+.t-walk{background:var(--green)}
+.t-train{background:#D9C6E8}
+.t-metro{background:#CDE7E0}
+.t-steam{background:#FBD3CB}
+.t-bus{background:#FCEBC0}
+.t-taxi{background:var(--paper)}
+.t-ferry{background:#D6E9F5}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin:4px 4px 12px}
+.empty-day{text-align:center;padding:16px;opacity:.7}
+
+/* ===== 清單 ===== */
+.progress{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:14px}
+.bar{flex:1;height:16px;border:var(--line);border-radius:999px;overflow:hidden;background:var(--paper)}
+.bar i{display:block;height:100%;width:0;background:var(--green);transition:width .4s ease}
+.group+.group{margin-top:14px}
+.group h4{font-weight:400;font-size:15px;display:inline-block;padding:0 12px;border:2.5px solid var(--ink);border-radius:999px;margin-bottom:8px;background:var(--paper)}
+.group:nth-of-type(4n+1) h4{background:var(--yellow)}
+.group:nth-of-type(4n+2) h4{background:var(--blue)}
+.group:nth-of-type(4n+3) h4{background:var(--green)}
+.group:nth-of-type(4n+4) h4{background:var(--coral)}
+.checklist{list-style:none;display:grid;gap:8px}
+.check{display:flex;align-items:center;gap:10px;padding:8px 12px;border:2.5px solid var(--ink);border-radius:16px;cursor:pointer;user-select:none;transition:background .2s}
+.check input{position:absolute;opacity:0;pointer-events:none}
+.box{flex:none;width:24px;height:24px;border:var(--line);border-radius:8px;display:grid;place-items:center;background:var(--paper)}
+.box svg{width:16px;height:16px;opacity:0;transform:scale(.4);transition:opacity .2s,transform .25s cubic-bezier(.3,1.8,.5,1)}
+.check input:checked+.box{background:var(--yellow)}
+.check input:checked+.box svg{opacity:1;transform:scale(1)}
+.check input:checked~.label{text-decoration:line-through;text-decoration-thickness:2px;opacity:.55}
+.check input:focus-visible+.box{outline:3px solid var(--blue);outline-offset:2px}
+.label small{display:block;font-size:12px;opacity:.75}
+.check:has(input:checked){background:#F4F9EF}
+
+/* ===== 住宿 ===== */
+.hotels{display:grid;gap:16px}
+.hotel{padding:0;overflow:hidden}
+.hotel-top{display:flex;gap:12px;align-items:center;padding:14px 16px;border-bottom:var(--line)}
+.hotel-top svg{width:52px;height:52px;flex:none}
+.hotel-top h3{font-weight:400;font-size:17px;line-height:1.3}
+.hotel-top p{font-size:13px}
+.hotel-no{display:inline-block;font-size:12px;padding:0 8px;border:2px solid var(--ink);border-radius:999px;background:var(--paper);margin-right:4px}
+.bg-green{background:var(--green)}.bg-yellow{background:var(--yellow)}.bg-blue{background:var(--blue)}.bg-coral{background:var(--coral)}
+.hotel-actions{display:flex;gap:8px;padding:0 16px 16px}
+.btn{flex:1;text-align:center;text-decoration:none;font-size:14px;padding:6px 10px;border:2.5px solid var(--ink);border-radius:999px;background:var(--blue);box-shadow:2px 2px 0 var(--ink)}
+.btn:active{transform:translate(2px,2px);box-shadow:none}
+.btn.alt{background:var(--paper)}
+.copied{background:var(--green)!important}
+
+footer{text-align:center;font-size:13px;opacity:.8;padding:10px 0 30px}
+footer svg{width:150px;height:auto;display:block;margin:0 auto 6px}
+
+/* ===== 編輯器 ===== */
+.ed-sec{margin-bottom:18px}
+.ed-sec>h2{font-size:19px;font-weight:400;display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.ed-sec>h2 .dot{width:16px;height:16px;border:2.5px solid var(--ink);border-radius:50%;flex:none}
+.ed-sec>p.desc{font-size:13px;opacity:.75;margin:-6px 0 12px}
+.ed-grid{display:grid;grid-template-columns:1fr;gap:10px}
+.ed-wide{grid-column:1/-1}
+.fld{display:flex;flex-direction:column;gap:3px;min-width:0}
+.fld-l{font-size:13px;opacity:.8}
+.auto-note{font-size:12px;margin-top:3px;padding:4px 10px;border:2px solid var(--ink);border-radius:12px;background:#FFF6E0}
+.inp{width:100%;font:inherit;font-size:15px;color:var(--ink);background:var(--paper);border:2.5px solid var(--ink);border-radius:14px;padding:7px 10px;outline:none;min-width:0}
+.inp:focus{background:#FFF6E0}
+textarea.inp{resize:vertical;min-height:40px}
+select.inp{appearance:auto}
+.fld.cb{flex-direction:row;align-items:center;gap:8px;padding-top:4px}
+.fld.cb input{width:20px;height:20px;accent-color:#F2A497}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{position:relative;cursor:pointer}
+.chip input{position:absolute;opacity:0;pointer-events:none}
+.chip span{display:inline-block;font-size:13px;padding:2px 10px;border:2px dashed var(--ink);border-radius:999px;background:var(--paper);opacity:.6}
+.chip input:checked+span{border-style:solid;opacity:1}
+.chip input:focus-visible+span{outline:3px solid var(--blue)}
+.list-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 2px}
+.list-box{display:grid;gap:10px}
+.li{border:2.5px solid var(--ink);border-radius:18px;background:var(--paper)}
+.li>summary,.li>.li-head{list-style:none;display:flex;align-items:center;gap:8px;padding:8px 10px;cursor:pointer}
+.li>summary::-webkit-details-marker{display:none}
+.li>summary::before{content:"▸";font-size:14px;transition:transform .2s}
+.li[open]>summary::before{transform:rotate(90deg)}
+.li[open]>summary,.li>.li-head{border-bottom:2px dashed var(--ink)}
+.li-title{flex:1;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li-body{padding:10px}
+.li.sub{border-width:2px;background:#FFFDF8}
+.li-row{display:flex;gap:6px;align-items:flex-start}
+.li-row .ed-grid{flex:1;grid-template-columns:1fr 1fr}
+.li-row .fld-l{display:none}
+.ctrls{display:flex;gap:4px;flex:none}
+.mini{width:28px;height:28px;border:2px solid var(--ink);border-radius:50%;display:grid;place-items:center;font-size:13px;line-height:1;background:var(--paper)}
+.mini.del{background:#FDEBE7}
+.add-btn{margin-top:8px;font-size:14px;padding:5px 14px;border:2.5px dashed var(--ink);border-radius:999px;background:var(--paper)}
+.add-btn:hover{background:#FFF6E0}
+.empty{font-size:13px;opacity:.6;padding:4px 2px}
+.savebar{position:sticky;bottom:12px;z-index:40;display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:20px;padding:10px 12px;border:var(--line);border-radius:999px;background:var(--paper);box-shadow:4px 4px 0 var(--ink)}
+.savebar .dirty{font-size:13px;opacity:.75}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);z-index:100;max-width:90vw;padding:8px 18px;border:var(--line);border-radius:999px;background:var(--green);box-shadow:3px 3px 0 var(--ink);font-size:15px;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.err{background:var(--coral)}
+
+@media (min-width:560px){
+  .ed-grid{grid-template-columns:1fr 1fr}
+}
+@media (min-width:640px){
+  .hero h1{font-size:34px}
+  .flights,.hotels,.trip-grid{grid-template-columns:1fr 1fr}
+  .nav{padding:0 20px}
+}
+
+/* ===== 減少動態效果 ===== */
+html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{animation:none!important;transition:none!important}
+html.reduce-motion .anim-tram{transform:translateX(110px)}
+html.reduce-motion .anim-plane{transform:translateX(170px)}
+html.reduce-motion .anim-puff{opacity:1}
+</style>
+</head>
+<body>
+<nav class="nav" id="nav" aria-label="主選單"></nav>
+<main id="app"></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* =====================================================================
+   常數與 50 個熱門城市主題庫
+   ===================================================================== */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const INK = "#3E3A39";
+const S  = 'stroke="#3E3A39" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"';
+const S2 = 'stroke="#3E3A39" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"';
+const WEEK = "日一二三四五六";
+
+const TAGS = {
+  plane:["t-plane","飛機"], train:["t-train","火車／電車"], metro:["t-metro","地鐵"], tram:["t-tram","路面電車"],
+  bus:["t-bus","巴士"], taxi:["t-taxi","計程車／Uber"], car:["t-car","自駕"], walk:["t-walk","步行"],
+  steam:["t-steam","蒸汽火車"], ferry:["t-ferry","船"]
+};
+
+/* 50 個熱門旅遊城市主題（依地區分類＋關鍵字自動偵測＋繪本風 SVG 配方） */
+const CITIES = [
+  { id:"tokyo",       name:"日本・東京",         tz:"Asia/Tokyo",         kw:["東京","新宿","澀谷","淺草","晴空塔","台場","迪士尼","tokyo","shinjuku","shibuya"], sky:"day", ground:"grass", lm:"tokyo_tower", sec:"skytree", veh:"shinkansen", fx:"sakura", badge:"tower" },
+  { id:"osaka",       name:"日本・大阪",         tz:"Asia/Tokyo",         kw:["大阪","難波","心齋橋","道頓堀","梅田","環球影城","黑門","osaka","namba","usj"], sky:"day", ground:"grass", lm:"osaka_castle", sec:"ferris", veh:"tram", fx:"sakura", badge:"castle" },
+  { id:"kyoto",       name:"日本・京都",         tz:"Asia/Tokyo",         kw:["京都","嵐山","清水寺","伏見","祇園","鴨川","宇治","京阪","kyoto"], sky:"day", ground:"hills", lm:"torii", sec:"pagoda", veh:"shinkansen", fx:"maple", badge:"torii" },
+  { id:"hokkaido",    name:"日本・北海道／札幌", tz:"Asia/Tokyo",         kw:["北海道","札幌","小樽","函館","富良野","旭川","hokkaido","sapporo"], sky:"snow", ground:"snow", lm:"tv_tower", sec:"snow_peak", veh:"penguin", fx:"snow", badge:"snow" },
+  { id:"okinawa",     name:"日本・沖繩",         tz:"Asia/Tokyo",         kw:["沖繩","那霸","美ら海","石垣","宮古","古宇利","okinawa","naha"], sky:"day", ground:"sea", lm:"shuri", sec:"palm", veh:"whaleshark", fx:"", badge:"palm" },
+  { id:"fukuoka",     name:"日本・福岡",         tz:"Asia/Tokyo",         kw:["福岡","博多","天神","太宰府","九州","由布院","fukuoka","hakata"], sky:"sunset", ground:"harbor", lm:"fukuoka_tower", sec:"yatai", veh:"shinkansen", fx:"", badge:"tower" },
+  { id:"nagoya",      name:"日本・名古屋",       tz:"Asia/Tokyo",         kw:["名古屋","犬山","吉卜力","nagoya","aichi"], sky:"day", ground:"grass", lm:"osaka_castle", sec:"tv_tower", veh:"shinkansen", fx:"", badge:"castle" },
+  { id:"fuji",        name:"日本・富士山／河口湖", tz:"Asia/Tokyo",       kw:["富士","河口湖","箱根","鎌倉","輕井澤","fuji","hakone"], sky:"day", ground:"lake", lm:"mt_fuji", sec:"pagoda", veh:"boat", fx:"sakura", badge:"mountain" },
+  { id:"nara",        name:"日本・奈良",         tz:"Asia/Tokyo",         kw:["奈良","東大寺","春日大社","nara"], sky:"day", ground:"hills", lm:"todaiji", sec:"deer", veh:"", fx:"sakura", badge:"deer" },
+  { id:"kobe",        name:"日本・神戶",         tz:"Asia/Tokyo",         kw:["神戶","有馬","kobe"], sky:"sunset", ground:"harbor", lm:"kobe_tower", sec:"ferris", veh:"cruise", fx:"", badge:"ship" },
+  { id:"hiroshima",   name:"日本・廣島／宮島",   tz:"Asia/Tokyo",         kw:["廣島","宮島","嚴島","hiroshima","miyajima"], sky:"day", ground:"harbor", lm:"sea_torii", sec:"hills_bg", veh:"tram", fx:"maple", badge:"torii" },
+  { id:"kanazawa",    name:"日本・金澤／白川鄉", tz:"Asia/Tokyo",         kw:["金澤","白川鄉","合掌村","高山","北陸","kanazawa","shirakawa"], sky:"snow", ground:"snow", lm:"gassho", sec:"snow_peak", veh:"", fx:"snow", badge:"town" },
+  { id:"taipei",      name:"台灣・台北",         tz:"Asia/Taipei",        kw:["台北","臺北","九份","淡水","貓空","北投","taipei"], sky:"day", ground:"hills", lm:"taipei101", sec:"gondola", veh:"mrt", fx:"", badge:"tower" },
+  { id:"tainan",      name:"台灣・台南",         tz:"Asia/Taipei",        kw:["台南","臺南","安平","赤崁","tainan"], sky:"sunset", ground:"grass", lm:"chihkan", sec:"lanterns", veh:"scooter", fx:"", badge:"temple" },
+  { id:"kaohsiung",   name:"台灣・高雄",         tz:"Asia/Taipei",        kw:["高雄","駁二","旗津","西子灣","蓮池潭","kaohsiung"], sky:"day", ground:"harbor", lm:"sky85", sec:"dragon_tiger", veh:"ferry", fx:"", badge:"ship" },
+  { id:"hualien",     name:"台灣・花蓮／台東",   tz:"Asia/Taipei",        kw:["花蓮","太魯閣","台東","臺東","墾丁","澎湖","宜蘭","hualien","taitung"], sky:"day", ground:"canyon", lm:"canyon", sec:"balloon_sm", veh:"coastal_train", fx:"balloon", badge:"mountain" },
+  { id:"hongkong",    name:"香港",               tz:"Asia/Hong_Kong",     kw:["香港","維多利亞","尖沙咀","銅鑼灣","香港迪士尼","hong kong","hongkong"], sky:"night", ground:"harbor", lm:"hk_skyline", sec:"junk_boat", veh:"dingding", fx:"stars", badge:"city" },
+  { id:"macau",       name:"澳門",               tz:"Asia/Macau",         kw:["澳門","大三巴","氹仔","macau","macao"], sky:"sunset", ground:"grass", lm:"st_pauls", sec:"clock_tower", veh:"mrt", fx:"", badge:"temple" },
+  { id:"seoul",       name:"韓國・首爾",         tz:"Asia/Seoul",         kw:["首爾","明洞","弘大","景福宮","聖水","韓國","seoul","korea"], sky:"day", ground:"hills", lm:"n_seoul", sec:"gyeongbok", veh:"mrt", fx:"sakura", badge:"tower" },
+  { id:"busan",       name:"韓國・釜山",         tz:"Asia/Seoul",         kw:["釜山","海雲台","甘川","廣安","busan"], sky:"sunset", ground:"sea", lm:"gwangan", sec:"lighthouse", veh:"capsule_train", fx:"gulls", badge:"sea" },
+  { id:"jeju",        name:"韓國・濟州島",       tz:"Asia/Seoul",         kw:["濟州","漢拏山","jeju"], sky:"day", ground:"sea", lm:"dolhareubang", sec:"windmill", veh:"car", fx:"", badge:"palm" },
+  { id:"bangkok",     name:"泰國・曼谷",         tz:"Asia/Bangkok",       kw:["曼谷","泰國","芭達雅","華欣","bangkok","thailand"], sky:"sunset", ground:"canal", lm:"wat_arun", sec:"tuktuk", veh:"river_boat", fx:"", badge:"temple" },
+  { id:"chiangmai",   name:"泰國・清邁",         tz:"Asia/Bangkok",       kw:["清邁","清萊","chiang mai","chiangmai"], sky:"night", ground:"hills", lm:"doi_suthep", sec:"elephant", veh:"", fx:"sky_lanterns", badge:"temple" },
+  { id:"phuket",      name:"泰國・普吉／海島",   tz:"Asia/Bangkok",       kw:["普吉","蘇美","喀比","長灘","宿霧","巴拉望","沙巴","phuket","cebu"], sky:"day", ground:"sea", lm:"karst", sec:"palm", veh:"longtail", fx:"", badge:"sea" },
+  { id:"singapore",   name:"新加坡",             tz:"Asia/Singapore",     kw:["新加坡","聖淘沙","濱海灣","魚尾獅","singapore"], sky:"day", ground:"harbor", lm:"mbs", sec:"merlion", veh:"supertree", fx:"", badge:"city" },
+  { id:"kualalumpur", name:"馬來西亞・吉隆坡",   tz:"Asia/Kuala_Lumpur",  kw:["吉隆坡","馬來西亞","馬六甲","kuala lumpur"], sky:"day", ground:"grass", lm:"petronas", sec:"mosque", veh:"mrt", fx:"", badge:"tower" },
+  { id:"penang",      name:"馬來西亞・檳城",     tz:"Asia/Kuala_Lumpur",  kw:["檳城","蘭卡威","penang"], sky:"sunset", ground:"harbor", lm:"kek_lok_si", sec:"bridge", veh:"trishaw", fx:"", badge:"temple" },
+  { id:"danang",      name:"越南・峴港／會安",   tz:"Asia/Ho_Chi_Minh",   kw:["峴港","會安","巴拿山","富國島","芽莊","danang","hoi an"], sky:"night", ground:"canal", lm:"golden_bridge", sec:"lanterns", veh:"river_boat", fx:"sky_lanterns", badge:"temple" },
+  { id:"hanoi",       name:"越南・河內／下龍灣", tz:"Asia/Ho_Chi_Minh",   kw:["河內","下龍灣","沙壩","越南","hanoi","halong"], sky:"day", ground:"sea", lm:"karst", sec:"turtle_tower", veh:"junk_boat", fx:"", badge:"ship" },
+  { id:"hochiminh",   name:"越南・胡志明市",     tz:"Asia/Ho_Chi_Minh",   kw:["胡志明","西貢","美奈","ho chi minh"], sky:"day", ground:"grass", lm:"pink_church", sec:"clock_tower", veh:"scooter", fx:"", badge:"temple" },
+  { id:"bali",        name:"印尼・巴里島",       tz:"Asia/Makassar",      kw:["巴里島","峇里島","烏布","庫塔","bali"], sky:"sunset", ground:"sea", lm:"bali_gate", sec:"palm", veh:"surf", fx:"", badge:"palm" },
+  { id:"melbourne",   name:"澳洲・墨爾本",       tz:"Australia/Melbourne",kw:["墨爾本","大洋路","十二使徒","巴拉瑞特","普芬比利","菲利普島","melbourne"], bespoke:"melbourne", badge:"koala" },
+  { id:"sydney",      name:"澳洲・雪梨",         tz:"Australia/Sydney",   kw:["雪梨","悉尼","藍山","澳洲","sydney","australia"], sky:"day", ground:"harbor", lm:"opera_house", sec:"harbour_bridge", veh:"ferry", fx:"", badge:"ship" },
+  { id:"brisbane",    name:"澳洲・布里斯本／黃金海岸", tz:"Australia/Brisbane", kw:["布里斯本","黃金海岸","凱恩斯","大堡礁","伯斯","brisbane","gold coast"], sky:"day", ground:"sea", lm:"ferris", sec:"koala_tree", veh:"surf", fx:"", badge:"koala" },
+  { id:"auckland",    name:"紐西蘭・奧克蘭／皇后鎮", tz:"Pacific/Auckland", kw:["紐西蘭","奧克蘭","皇后鎮","基督城","羅托魯瓦","new zealand","auckland","queenstown"], sky:"day", ground:"mountain", lm:"sky_tower", sec:"sheep", veh:"gondola", fx:"", badge:"mountain" },
+  { id:"honolulu",    name:"美國・夏威夷",       tz:"Pacific/Honolulu",   kw:["夏威夷","歐胡","檀香山","關島","塞班","hawaii","honolulu"], sky:"rainbow", ground:"sea", lm:"diamond_head", sec:"palm", veh:"surf", fx:"", badge:"palm" },
+  { id:"paris",       name:"法國・巴黎",         tz:"Europe/Paris",       kw:["巴黎","法國","凡爾賽","羅浮宮","艾菲爾","paris","france"], sky:"day", ground:"grass", lm:"eiffel", sec:"arc", veh:"", fx:"balloon", badge:"tower" },
+  { id:"london",      name:"英國・倫敦",         tz:"Europe/London",      kw:["倫敦","英國","牛津","愛丁堡","大笨鐘","london","uk","britain"], sky:"day", ground:"grass", lm:"big_ben", sec:"ferris", veh:"double_decker", fx:"", badge:"tower" },
+  { id:"rome",        name:"義大利・羅馬",       tz:"Europe/Rome",        kw:["羅馬","義大利","米蘭","佛羅倫斯","梵蒂岡","拿坡里","rome","italy"], sky:"sunset", ground:"grass", lm:"colosseum", sec:"dome_church", veh:"car", fx:"", badge:"temple" },
+  { id:"venice",      name:"義大利・威尼斯",     tz:"Europe/Rome",        kw:["威尼斯","貢多拉","venice"], sky:"day", ground:"canal", lm:"campanile", sec:"rialto", veh:"gondola_boat", fx:"", badge:"ship" },
+  { id:"barcelona",   name:"西班牙・巴塞隆納",   tz:"Europe/Madrid",      kw:["巴塞隆納","馬德里","西班牙","葡萄牙","里斯本","barcelona","spain"], sky:"day", ground:"harbor", lm:"sagrada", sec:"palm", veh:"cruise", fx:"", badge:"temple" },
+  { id:"amsterdam",   name:"荷蘭・阿姆斯特丹",   tz:"Europe/Amsterdam",   kw:["阿姆斯特丹","荷蘭","羊角村","鹿特丹","比利時","amsterdam","netherlands"], sky:"day", ground:"canal", lm:"windmill_nl", sec:"canal_houses", veh:"", fx:"tulips", badge:"windmill" },
+  { id:"zurich",      name:"瑞士・蘇黎世／少女峰", tz:"Europe/Zurich",    kw:["瑞士","蘇黎世","少女峰","策馬特","琉森","因特拉肯","switzerland","zurich"], sky:"snow", ground:"snow", lm:"matterhorn", sec:"chalet", veh:"alpine_train", fx:"snow", badge:"mountain" },
+  { id:"prague",      name:"捷克・布拉格",       tz:"Europe/Prague",      kw:["布拉格","捷克","庫倫洛夫","德國","慕尼黑","法蘭克福","prague","germany"], sky:"day", ground:"harbor", lm:"charles_bridge", sec:"clock_tower", veh:"tram", fx:"", badge:"castle" },
+  { id:"vienna",      name:"奧地利・維也納／哈修塔特", tz:"Europe/Vienna", kw:["維也納","奧地利","哈修塔特","薩爾斯堡","vienna","hallstatt","austria"], sky:"day", ground:"lake", lm:"hallstatt", sec:"ferris", veh:"swan", fx:"", badge:"mountain" },
+  { id:"iceland",     name:"冰島・雷克雅維克",   tz:"Atlantic/Reykjavik", kw:["冰島","雷克雅維克","極光","挪威","芬蘭","瑞典","北歐","iceland"], sky:"aurora", ground:"sea", lm:"iceland_church", sec:"iceberg", veh:"whale", fx:"stars", badge:"snow" },
+  { id:"newyork",     name:"美國・紐約",         tz:"America/New_York",   kw:["紐約","美國東岸","波士頓","華盛頓","多倫多","new york","nyc"], sky:"day", ground:"harbor", lm:"liberty", sec:"empire_state", veh:"yellow_cab", fx:"", badge:"city" },
+  { id:"losangeles",  name:"美國・洛杉磯／舊金山", tz:"America/Los_Angeles", kw:["洛杉磯","加州","舊金山","拉斯維加斯","西雅圖","los angeles","california"], sky:"sunset", ground:"sea", lm:"hollywood", sec:"ferris", veh:"palm_car", fx:"", badge:"palm" },
+  { id:"vancouver",   name:"加拿大・溫哥華／班夫", tz:"America/Vancouver", kw:["溫哥華","加拿大","班夫","洛磯山","vancouver","banff","canada"], sky:"day", ground:"mountain", lm:"rockies", sec:"steam_clock", veh:"pine_car", fx:"", badge:"mountain" },
+  { id:"dubai",       name:"阿聯酋・杜拜",       tz:"Asia/Dubai",         kw:["杜拜","阿布達比","埃及","土耳其","摩洛哥","dubai"], sky:"sunset", ground:"desert", lm:"burj_khalifa", sec:"sail_hotel", veh:"camel", fx:"", badge:"tower" }
+];
+const CITY_MAP = Object.fromEntries(CITIES.map(c => [c.id, c]));
+const THEMES = {
+  auto:"✨ 自動依旅遊地點切換",
+  generic:"通用旅行（飛機＋行李箱）",
+  ...Object.fromEntries(CITIES.map(c => [c.id, c.name]))
+};
+const ICON_NAMES = {
+  plane:"飛機", tram:"路面電車", car:"自駕", steam:"蒸汽火車", garden:"公園野餐", museum:"博物館",
+  apostles:"海岸奇岩", palm:"海灘", gold:"小鎮", giraffe:"動物園", firework:"煙火", torii:"鳥居",
+  pagoda:"古塔寺廟", deer:"小鹿", shop:"購物", food:"美食"
+};
+const HOTEL_ICON_NAMES = { city:"城市", coast:"海邊", town:"小鎮" };
+const CARD_COLORS = { yellow:"山吹黃", green:"若竹綠", blue:"水色", coral:"珊瑚粉" };
+const TZ_LIST = {
+  "Asia/Taipei":"台灣 (UTC+8)", "Asia/Tokyo":"日本 (UTC+9)", "Asia/Seoul":"韓國 (UTC+9)", "Asia/Hong_Kong":"香港 (UTC+8)",
+  "Asia/Macau":"澳門 (UTC+8)", "Asia/Bangkok":"泰國 (UTC+7)", "Asia/Ho_Chi_Minh":"越南 (UTC+7)", "Asia/Singapore":"新加坡 (UTC+8)",
+  "Asia/Kuala_Lumpur":"馬來西亞 (UTC+8)", "Asia/Makassar":"巴里島 (UTC+8)", "Australia/Melbourne":"墨爾本", "Australia/Sydney":"雪梨",
+  "Australia/Brisbane":"布里斯本", "Pacific/Auckland":"紐西蘭", "Pacific/Honolulu":"夏威夷", "Europe/London":"英國",
+  "Europe/Paris":"法國／西歐", "Europe/Rome":"義大利", "Europe/Madrid":"西班牙", "Europe/Amsterdam":"荷蘭",
+  "Europe/Zurich":"瑞士", "Europe/Prague":"捷克／中歐", "Europe/Vienna":"奧地利", "Atlantic/Reykjavik":"冰島",
+  "America/New_York":"美東", "America/Los_Angeles":"美西", "America/Vancouver":"溫哥華", "Asia/Dubai":"杜拜"
+};
+
+/* 根據地點名稱與行程內容自動偵測城市主題（優先匹配最長關鍵字） */
+function detectCity(text){
+  const s = (text || "").toLowerCase();
+  if (!s.trim()) return null;
+  let best = null, bestLen = 0, bestPos = 1e9;
+  for (const c of CITIES){
+    for (const k of c.kw){
+      const kl = k.toLowerCase();
+      const idx = s.indexOf(kl);
+      if (idx < 0) continue;
+      if (/^[a-z\s]+$/.test(kl) && !new RegExp(`\\b${kl.replace(/\s+/g,"\\s+")}\\b`, "i").test(s)) continue;
+      if (kl.length > bestLen || (kl.length === bestLen && idx < bestPos)){
+        best = c; bestLen = kl.length; bestPos = idx;
+      }
+    }
+  }
+  return best;
+}
+function resolveTheme(obj){
+  const m = obj?.meta || obj || {};
+  if (m.theme && m.theme !== "auto" && m.theme !== "generic" && CITY_MAP[m.theme]) return m.theme;
+  const parts = [m.title, ...(m.tags || [])];
+  if (Array.isArray(obj?.days)) obj.days.forEach(d => parts.push(d.title, d.area));
+  if (Array.isArray(obj?.hotels)) obj.hotels.forEach(h => parts.push(h.area, h.name));
+  const hit = detectCity(parts.filter(Boolean).join(" "));
+  return hit ? hit.id : "generic";
+}
+
+const CHECK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="#3E3A39" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const STAR = '<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l1.5 3.2 3.5.4-2.6 2.4.7 3.5L6 8.8 2.9 10.5l.7-3.5L1 4.6l3.5-.4z" fill="#FFFCF6" stroke="#3E3A39" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+const BED = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V7M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5" fill="none" stroke="#3E3A39" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7" cy="11" r="2" fill="#F2A497" stroke="#3E3A39" stroke-width="2"/></svg>`;
+const LOGO = `<svg class="nav-logo" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#F6D27A" stroke="#3E3A39" stroke-width="3"/><circle cx="11" cy="15" r="5" fill="#E8E4DF" stroke="#3E3A39" stroke-width="2.5"/><circle cx="29" cy="15" r="5" fill="#E8E4DF" stroke="#3E3A39" stroke-width="2.5"/><circle cx="20" cy="22" r="9" fill="#E8E4DF" stroke="#3E3A39" stroke-width="2.5"/><ellipse cx="20" cy="24" rx="2.6" ry="3.4" fill="#3E3A39"/><circle cx="16" cy="20" r="1.3" fill="#3E3A39"/><circle cx="24" cy="20" r="1.3" fill="#3E3A39"/></svg>`;
+
+/* 圓滾滾繪本風客機（統一用在首頁、航班卡、每日行程） */
+const CUTE_PLANE = `<path d="M12 15L6 4h7l8 11z" fill="#F2A497" ${S2}/><path d="M10 19l-5-2v4z" fill="#F6D27A" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/><path d="M10 20C10 14 17 13 31 13C42 13 50 16.5 50 21C50 25 43 26.5 30 26.5C17 26.5 10 24.5 10 20Z" fill="#FFFCF6" ${S2}/><path d="M39 14.8C43.5 15.4 47 17.2 48 19.8H39Z" fill="#A8D3E6" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/><circle cx="20" cy="19" r="1.8" fill="#A8D3E6" stroke="${INK}" stroke-width="1.3"/><circle cx="26.5" cy="19" r="1.8" fill="#A8D3E6" stroke="${INK}" stroke-width="1.3"/><circle cx="33" cy="19" r="1.8" fill="#A8D3E6" stroke="${INK}" stroke-width="1.3"/><path d="M24 22.5L16 31.5h7l10-9z" fill="#F6D27A" ${S2}/>`;
+
+const EMBEDDED = window.parent !== window;
+let scopeKey = "";
+
+const store = {
+  p(){ return (EMBEDDED && scopeKey) ? `tp:${scopeKey}:` : "tp:"; },
+  get(k){ try{ return JSON.parse(localStorage.getItem(this.p()+k)); }catch{ return null; } },
+  set(k,v){ try{ localStorage.setItem(this.p()+k, JSON.stringify(v)); }catch{} },
+  del(k){ try{ localStorage.removeItem(this.p()+k); }catch{} }
+};
+
+/* ----- 日期／時區 ----- */
+const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
+const dParts = d => d.split("-").map(Number);
+const dUTC = d => { const [y,m,dd] = dParts(d); return Date.UTC(y, m-1, dd); };
+const weekOf = d => isDate(d) ? WEEK[new Date(dUTC(d)).getUTCDay()] : "";
+const fmtDate = d => isDate(d) ? `${d.replace(/-/g,".")}（${weekOf(d)}）` : (d || "");
+const fmtShort = d => isDate(d) ? d.slice(5).replace("-","/") : "";
+const addDays = (d, n) => new Date(dUTC(d) + n*864e5).toISOString().slice(0,10);
+const dayDiff = (a, b) => Math.round((dUTC(b) - dUTC(a)) / 864e5);
+const validTz = tz => { try{ new Intl.DateTimeFormat("en", { timeZone: tz }); return true; }catch{ return false; } };
+function todayIn(tz){
+  try{ return new Date().toLocaleDateString("sv-SE", { timeZone: validTz(tz) ? tz : undefined }); }
+  catch{ return new Date().toISOString().slice(0,10); }
+}
+function tzOffsetMs(epoch, tz){
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle:"h23", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit" }).formatToParts(new Date(epoch));
+  const g = t => +p.find(x => x.type === t).value;
+  return Date.UTC(g("year"), g("month")-1, g("day"), g("hour"), g("minute"), g("second")) - epoch;
+}
+function zonedToEpoch(local, tz){
+  if (!local) return NaN;
+  const [d, t = "00:00"] = local.split("T");
+  if (!isDate(d)) return NaN;
+  const [y,m,dd] = dParts(d); const [hh = 0, mm = 0] = t.split(":").map(Number);
+  const guess = Date.UTC(y, m-1, dd, hh, mm);
+  if (!validTz(tz)) return new Date(local).getTime();
+  let e = guess - tzOffsetMs(guess, tz);
+  e = guess - tzOffsetMs(e, tz);
+  return e;
+}
+function tripStatus(meta){
+  const t = todayIn(meta.tz);
+  if (!isDate(meta.startDate)) return { kind:"none", text:"未設定日期" };
+  if (t < meta.startDate) return { kind:"soon", text:`還有 ${dayDiff(t, meta.startDate)} 天` };
+  if (!isDate(meta.endDate) || t <= meta.endDate) return { kind:"now", text:"旅途中 ♪" };
+  return { kind:"done", text:"已結束" };
+}
+
+/* ----- API ----- */
+const pendingReqs = new Map();
+let reqSeq = 0;
+function bridgeCall(action, payload = {}){
+  return new Promise((resolve, reject) => {
+    const reqId = `r-${++reqSeq}`;
+    const timer = setTimeout(() => {
+      pendingReqs.delete(reqId);
+      reject(Object.assign(new Error("連線逾時"), { status: 504 }));
+    }, 30000);
+    pendingReqs.set(reqId, { resolve, reject, timer });
+    window.parent.postMessage({ type: "TRIP_API_REQ", reqId, action, ...payload }, window.location.origin);
+  });
+}
+
+const api = {
+  async req(method, url, body){
+    const res = await fetch(url, {
+      method, credentials:"same-origin", cache:"no-store",
+      headers: body ? { "content-type":"application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined
+    });
+    let data = null; try{ data = await res.json(); }catch{}
+    if (res.status === 401){ location.reload(); throw Object.assign(new Error("unauthorized"), { status:401 }); }
+    if (!res.ok) throw Object.assign(new Error(data?.error || `HTTP ${res.status}`), { status: res.status, data });
+    return data;
+  },
+  list(){ return EMBEDDED ? bridgeCall("list") : this.req("GET", "/api/trips"); },
+  get(id){ return EMBEDDED ? bridgeCall("get", { id }) : this.req("GET", `/api/trips/${encodeURIComponent(id)}`); },
+  create(trip){ return EMBEDDED ? bridgeCall("create", { trip }) : this.req("POST", "/api/trips", trip); },
+  update(id, rev, trip){ return EMBEDDED ? bridgeCall("update", { id, rev, trip }) : this.req("PUT", `/api/trips/${encodeURIComponent(id)}`, { rev, trip }); },
+  remove(id){ return EMBEDDED ? bridgeCall("remove", { id }) : this.req("DELETE", `/api/trips/${encodeURIComponent(id)}`); }
+};
+
+let toastTimer;
+function toast(msg, isErr = false){
+  const t = $("#toast"); t.textContent = msg; t.classList.toggle("err", isErr); t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+/* =====================================================================
+   減少動態效果
+   ===================================================================== */
+const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+const reduced = () => document.documentElement.classList.contains("reduce-motion");
+function applyMotion(reduce){
+  document.documentElement.classList.toggle("reduce-motion", reduce);
+  const b = $("#motionBtn"); if (!b) return;
+  b.setAttribute("aria-pressed", reduce);
+  b.title = reduce ? "開啟動態效果" : "減少動態效果";
+  $("#motionIcon").setAttribute("d", reduce ? "M8 5l11 7-11 7z" : "M8 6v12M16 6v12");
+}
+const savedMotion = store.get("reduceMotion");
+applyMotion(savedMotion === null ? mq.matches : savedMotion);
+mq.addEventListener?.("change", e => { if (store.get("reduceMotion") === null) applyMotion(e.matches); });
+const MOTION_BTN = `<button class="icon-btn blue motion-btn" id="motionBtn" aria-pressed="false" aria-label="減少動態效果" title="減少動態效果"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="motionIcon" d="M8 6v12M16 6v12" stroke="#3E3A39" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button>`;
+function setNav(html){
+  $("#nav").innerHTML = html + MOTION_BTN;
+  applyMotion(reduced());
+  $("#motionBtn").addEventListener("click", () => { const n = !reduced(); store.set("reduceMotion", n); applyMotion(n); });
+}
+
+/* =====================================================================
+   繪本風插圖系統（50 城市封面 + 圖示）
+   ===================================================================== */
+const CLOUD = 'M48 92h56a12 12 0 0 0 0-24a18 18 0 0 0-32-8a13 13 0 0 0-24 10a11 11 0 0 0 0 22z';
+const SUN = `<g class="anim-sun"><path d="M312 14v8M312 74v8M276 48h8M340 48h8M287 23l6 6M331 67l6 6M337 23l-6 6M293 67l-6 6" ${S}/><circle cx="312" cy="48" r="20" fill="#F6D27A" ${S}/></g>`;
+const BALLOON = (x, y) => `<g transform="translate(${x} ${y})"><g class="anim-balloon"><path d="M0-26C20-26 24-6 13 8L5 18H-5L-13 8C-24-6-20-26 0-26Z" fill="#F2A497" ${S}/><path d="M0-26C7-18 7 4 5 18H-5C-7 4-7-18 0-26Z" fill="#F6D27A" ${S2}/><path d="M-5 18L-4 24M5 18L4 24" stroke="${INK}" stroke-width="2"/><rect x="-6" y="24" width="12" height="8" rx="2" fill="#FFFCF6" ${S2}/></g></g>`;
+const LEAF = (x, y, fill, cls) => `<g transform="translate(${x} ${y})"><path class="anim-leaf ${cls}" d="M0-7L2-2L7-3L4 1L6 5L1 3L0 8L-1 3L-6 5L-4 1L-7-3L-2-2Z" fill="${fill}" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/></g>`;
+const PETAL = (x, y, cls) => `<g transform="translate(${x} ${y})"><ellipse class="anim-leaf ${cls}" rx="4.5" ry="3" fill="#F2A497" stroke="${INK}" stroke-width="1.3"/></g>`;
+const SNOWFLAKE = (x, y, cls) => `<g transform="translate(${x} ${y})"><circle class="anim-leaf ${cls}" r="3.5" fill="#FFFCF6" stroke="${INK}" stroke-width="1.3"/></g>`;
+
+const SKIES = {
+  day: `<rect width="360" height="250" fill="#A8D3E6" opacity=".45"/>${SUN}<g class="anim-cloud" transform="translate(80 -36)"><path d="${CLOUD}" fill="#FFFCF6" ${S}/></g><g class="anim-cloud c2" transform="translate(185 2) scale(.7)"><path d="${CLOUD}" fill="#FFFCF6" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/></g>`,
+  sunset: `<rect width="360" height="250" fill="#F6D27A" opacity=".45"/><rect y="125" width="360" height="125" fill="#F2A497" opacity=".32"/><circle cx="295" cy="95" r="28" fill="#F2A497" ${S}/><g class="anim-cloud" transform="translate(-10 -24)"><path d="${CLOUD}" fill="#FFFCF6" ${S}/></g><g class="anim-cloud c2" transform="translate(170 -30) scale(.75)"><path d="${CLOUD}" fill="#FFFCF6" stroke="${INK}" stroke-width="3.6" stroke-linejoin="round"/></g>`,
+  snow: `<rect width="360" height="250" fill="#A8D3E6" opacity=".35"/><circle cx="62" cy="46" r="18" fill="#F6D27A" ${S}/><g class="anim-cloud" transform="translate(115 -34)"><path d="${CLOUD}" fill="#FFFCF6" ${S}/></g><g class="anim-cloud c2" transform="translate(215 -14) scale(.7)"><path d="${CLOUD}" fill="#FFFCF6" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/></g>`,
+  rainbow: `<rect width="360" height="250" fill="#A8D3E6" opacity=".45"/>${SUN}<path d="M55 190a125 125 0 0 1 250 0" fill="none" stroke="#F2A497" stroke-width="8"/><path d="M64 190a116 116 0 0 1 232 0" fill="none" stroke="#F6D27A" stroke-width="8"/><path d="M73 190a107 107 0 0 1 214 0" fill="none" stroke="#B9DAA5" stroke-width="8"/><path d="M82 190a98 98 0 0 1 196 0" fill="none" stroke="#A8D3E6" stroke-width="8"/><g class="anim-cloud" transform="translate(-10 -28)"><path d="${CLOUD}" fill="#FFFCF6" ${S}/></g>`,
+  night: `<rect width="360" height="250" fill="#A8D3E6" opacity=".55"/><path d="M298 30a18 18 0 1 0 18 28a14 14 0 1 1-18-28z" fill="#F6D27A" ${S}/><g fill="#F6D27A" stroke="${INK}" stroke-width="1.5"><circle cx="52" cy="36" r="3"/><circle cx="132" cy="24" r="2.5"/><circle cx="210" cy="42" r="3"/><circle cx="246" cy="26" r="2.2"/></g>`,
+  aurora: `<rect width="360" height="250" fill="#A8D3E6" opacity=".55"/><path d="M0 78Q90 36 180 74T360 56V96Q270 112 180 96T0 114Z" fill="#B9DAA5" opacity=".75" ${S2}/><path d="M300 28a16 16 0 1 0 16 24a12 12 0 1 1-16-24z" fill="#F6D27A" ${S}/><circle cx="62" cy="34" r="3" fill="#FFFCF6" stroke="${INK}" stroke-width="1.5"/><circle cx="152" cy="24" r="2.5" fill="#FFFCF6" stroke="${INK}" stroke-width="1.5"/><circle cx="230" cy="36" r="3" fill="#FFFCF6" stroke="${INK}" stroke-width="1.5"/>`
+};
+
+const GROUNDS = {
+  grass: `<path d="M0 175Q75 135 160 165Q250 130 360 160V250H0Z" fill="#B9DAA5" opacity=".55" ${S}/><path d="M0 202Q95 182 185 202Q275 218 360 194V250H0Z" fill="#B9DAA5" ${S}/>`,
+  hills: `<path d="M0 170Q60 115 130 155Q210 105 280 150Q325 125 360 148V250H0Z" fill="#B9DAA5" opacity=".55" ${S}/><path d="M0 204Q95 180 190 204Q280 220 360 194V250H0Z" fill="#B9DAA5" ${S}/>`,
+  sea: `<path d="M0 185H360V250H0Z" fill="#A8D3E6" ${S}/><path d="M12 198q16-6 32 0t32 0 32 0 32 0 32 0 32 0 32 0 32 0 32 0 32 0" fill="none" stroke="#FFFCF6" stroke-width="3" stroke-linecap="round"/><path d="M0 218Q120 206 240 218Q305 224 360 214V250H0Z" fill="#F6D27A" ${S}/>`,
+  harbor: `<path d="M0 194H360V250H0Z" fill="#A8D3E6" ${S}/><path d="M15 212q16-5 32 0t32 0 32 0 32 0 32 0 32 0 32 0 32 0 32 0" fill="none" stroke="#FFFCF6" stroke-width="2.5" stroke-linecap="round"/><rect y="232" width="360" height="18" fill="#B9DAA5" ${S}/>`,
+  lake: `<path d="M0 198H360V250H0Z" fill="#A8D3E6" ${S}/><path d="M35 218h90M175 228h110" stroke="#FFFCF6" stroke-width="3" stroke-linecap="round"/><path d="M0 236Q100 224 200 236Q285 244 360 230V250H0Z" fill="#B9DAA5" ${S}/>`,
+  canal: `<path d="M0 196H360V250H0Z" fill="#A8D3E6" ${S}/><path d="M0 226q22-6 44 0t44 0 44 0 44 0 44 0 44 0 44 0 44 0V250H0Z" fill="#FFFCF6" opacity=".6"/><path d="M0 234H360V250H0Z" fill="#B9DAA5" ${S}/>`,
+  snow: `<path d="M0 176Q80 120 165 162Q255 118 360 156V250H0Z" fill="#A8D3E6" opacity=".45" ${S}/><path d="M0 202Q95 182 185 204Q280 220 360 196V250H0Z" fill="#FFFCF6" ${S}/>`,
+  mountain: `<path d="M0 196L55 115L105 168L175 95L245 168L300 120L360 196V250H0Z" fill="#A8D3E6" ${S}/><path d="M151 124L175 95L199 124L185 118L175 128L165 118Z" fill="#FFFCF6" ${S2}/><path d="M39 138L55 115L71 138L55 130Z" fill="#FFFCF6" ${S2}/><path d="M0 206Q95 186 190 206Q280 222 360 198V250H0Z" fill="#B9DAA5" ${S}/>`,
+  canyon: `<path d="M0 202H360V250H0Z" fill="#A8D3E6" ${S}/><path d="M0 120L52 104L92 204H0Z" fill="#F2A497" ${S}/><path d="M360 112L295 98L252 204H360Z" fill="#F2A497" ${S}/><path d="M0 218H360V250H0Z" fill="#B9DAA5" ${S}/>`,
+  desert: `<path d="M0 185Q90 148 180 180Q270 145 360 178V250H0Z" fill="#F6D27A" opacity=".65" ${S}/><path d="M0 208Q105 186 210 208Q290 224 360 200V250H0Z" fill="#F6D27A" ${S}/>`
+};
+
+/* 地標元件（預設主地標位於 x~110, 副地標位於 x~255） */
+const LM = {
+  tokyo_tower: `<g transform="translate(115 202)" ${S}><path d="M-26 0L-6-126H6L26 0H12L4-44H-4L-12 0Z" fill="#F2A497"/><path d="M-15-64H15V-74H-15ZM-10-96H10V-104H-10ZM0-126V-146" fill="#FFFCF6"/><circle cx="0" cy="-148" r="3.5" fill="#F6D27A"/></g>`,
+  skytree: `<g transform="translate(262 202)" ${S}><path d="M-18 0L-5-145H5L18 0Z" fill="#FFFCF6"/><rect x="-12" y="-88" width="24" height="10" rx="3" fill="#A8D3E6"/><rect x="-9" y="-120" width="18" height="8" rx="3" fill="#A8D3E6"/><path d="M0-145V-165"/></g>`,
+  osaka_castle: `<g transform="translate(115 202)" ${S}><path d="M-36 0L-28-26H28L36 0Z" fill="#A8D3E6"/><rect x="-24" y="-56" width="48" height="30" fill="#FFFCF6"/><path d="M-34-54Q0-66 34-54L24-66H-24Z" fill="#B9DAA5"/><rect x="-18" y="-86" width="36" height="20" fill="#FFFCF6"/><path d="M-28-84Q0-94 28-84L18-96H-18Z" fill="#B9DAA5"/><rect x="-12" y="-112" width="24" height="16" fill="#FFFCF6"/><path d="M-22-110Q0-122 22-110L12-122H-12Z" fill="#B9DAA5"/><path d="M-10-122l-4-8M10-122l4-8" stroke="#F6D27A" stroke-width="4"/></g>`,
+  torii: `<g transform="translate(112 204)" ${S}><rect x="-26" y="-66" width="9" height="66" rx="2" fill="#F2A497"/><rect x="17" y="-66" width="9" height="66" rx="2" fill="#F2A497"/><rect x="-34" y="-58" width="68" height="8" rx="2" fill="#F2A497"/><rect x="-4" y="-74" width="8" height="16" fill="#FFFCF6"/><path d="M-42-76Q0-66 42-76L39-85Q0-75-39-85Z" fill="#F2A497"/></g>`,
+  sea_torii: `<g transform="translate(120 202)" ${S}><rect x="-24" y="-66" width="8" height="66" rx="2" fill="#F2A497"/><rect x="16" y="-66" width="8" height="66" rx="2" fill="#F2A497"/><rect x="-32" y="-58" width="64" height="8" rx="2" fill="#F2A497"/><path d="M-40-76Q0-66 40-76L37-85Q0-75-37-85Z" fill="#F2A497"/></g>`,
+  pagoda: `<g transform="translate(262 200)" ${S}><path d="M0-130V-100"/><rect x="-14" y="-34" width="28" height="34" fill="#FFFCF6"/><rect x="-11" y="-60" width="22" height="24" fill="#FFFCF6"/><rect x="-9" y="-84" width="18" height="22" fill="#FFFCF6"/><path d="M-36-28Q0-40 36-28L21-42H-21Z" fill="#F2A497"/><path d="M-30-54Q0-65 30-54L17-67H-17Z" fill="#F2A497"/><path d="M-24-79Q0-89 24-79L14-91H-14Z" fill="#F2A497"/><path d="M-19-98Q0-107 19-98L10-109H-10Z" fill="#F2A497"/></g>`,
+  tv_tower: `<g transform="translate(115 202)" ${S}><path d="M-24 0L-6-112H6L24 0H12L4-40H-4L-12 0Z" fill="#F2A497"/><rect x="-16" y="-88" width="32" height="14" rx="3" fill="#FFFCF6"/><circle cx="0" cy="-81" r="4" fill="#F6D27A"/><path d="M0-112V-136"/></g>`,
+  shuri: `<g transform="translate(120 202)" ${S}><rect x="-46" y="-42" width="92" height="42" fill="#F2A497"/><path d="M-54-40Q0-54 54-40L44-52H-44Z" fill="#F2A497"/><rect x="-26" y="-70" width="52" height="24" fill="#F2A497"/><path d="M-36-68Q0-80 36-68L26-80H-26Z" fill="#F2A497"/><rect x="-10" y="-26" width="20" height="26" fill="#F6D27A"/></g>`,
+  fukuoka_tower: `<g transform="translate(115 202)" ${S}><path d="M-16 0L-4-138H4L16 0Z" fill="#A8D3E6"/><path d="M-10-40H10M-8-75H8M-6-105H6" stroke="#FFFCF6" stroke-width="2"/><path d="M0-138V-154"/></g>`,
+  yatai: `<g transform="translate(260 202)" ${S}><rect x="-32" y="-44" width="64" height="44" fill="#FFFCF6"/><path d="M-38-44H38L32-58H-32Z" fill="#F2A497"/><rect x="-32" y="-44" width="64" height="14" fill="#A8D3E6"/><circle cx="-18" cy="-34" r="5" fill="#F6D27A"/><circle cx="18" cy="-34" r="5" fill="#F6D27A"/></g>`,
+  mt_fuji: `<g transform="translate(145 200)" ${S}><path d="M-95 0Q-34-42-22-92H22Q34-42 95 0Z" fill="#A8D3E6"/><path d="M-35-62Q-25-78-22-92H22Q25-78 35-62Q20-52 10-62Q0-50-10-62Q-20-52-35-62Z" fill="#FFFCF6"/></g>`,
+  todaiji: `<g transform="translate(120 202)" ${S}><rect x="-52" y="-46" width="104" height="46" fill="#FFFCF6"/><path d="M-60-44Q0-62 60-44L46-60H-46Z" fill="#F2A497"/><rect x="-32" y="-76" width="64" height="22" fill="#FFFCF6"/><path d="M-44-74Q0-90 44-74L30-90H-30Z" fill="#F2A497"/><path d="M-28-90l-4-10M28-90l4-10" stroke="#F6D27A" stroke-width="4"/><rect x="-12" y="-30" width="24" height="30" fill="#F6D27A"/></g>`,
+  kobe_tower: `<g transform="translate(115 202)" ${S}><path d="M-18 0Q-6-58-12-116H12Q6-58 18 0Z" fill="#F2A497"/><rect x="-16" y="-128" width="32" height="14" rx="4" fill="#FFFCF6"/><path d="M0-128V-146"/></g>`,
+  gassho: `<g transform="translate(125 202)" ${S}><path d="M-42 0L0-78L42 0Z" fill="#F6D27A"/><path d="M-24 0V-32H24V0Z" fill="#FFFCF6"/><rect x="-8" y="-22" width="16" height="22" fill="#F2A497"/><g transform="translate(76 0) scale(.75)"><path d="M-42 0L0-78L42 0Z" fill="#F6D27A"/><path d="M-24 0V-32H24V0Z" fill="#FFFCF6"/></g></g>`,
+  taipei101: `<g transform="translate(115 202)" ${S}><rect x="-20" y="-34" width="40" height="34" fill="#A8D3E6"/><path d="M-22-34H22L18-50H-18ZM-22-50H22L18-66H-18ZM-22-66H22L18-82H-18ZM-22-82H22L18-98H-18ZM-22-98H22L18-114H-18Z" fill="#B9DAA5"/><rect x="-10" y="-128" width="20" height="14" fill="#F6D27A"/><path d="M0-128V-152"/></g>`,
+  gondola: `<g><path d="M180 54Q260 72 340 46" fill="none" ${S2}/><g class="anim-float" transform="translate(260 64)"><path d="M0 0V14" ${S2}/><rect x="-14" y="14" width="28" height="22" rx="6" fill="#F2A497" ${S}/><rect x="-9" y="18" width="18" height="9" rx="2" fill="#A8D3E6" ${S2}/></g></g>`,
+  chihkan: `<g transform="translate(118 202)" ${S}><rect x="-42" y="-38" width="84" height="38" fill="#FFFCF6"/><path d="M-48-36Q0-48 48-36L38-48H-38Z" fill="#F2A497"/><rect x="-28" y="-66" width="56" height="22" fill="#F2A497"/><path d="M-36-64Q0-78 36-64L24-78H-24Z" fill="#F2A497"/><rect x="-10" y="-24" width="20" height="24" fill="#F6D27A"/></g>`,
+  lanterns: `<g transform="translate(245 92)" ${S2}><path d="M0-18V0M32-12V0M64-18V0"/><ellipse cx="0" cy="14" rx="11" ry="13" fill="#F2A497"/><ellipse cx="32" cy="14" rx="11" ry="13" fill="#F6D27A"/><ellipse cx="64" cy="14" rx="11" ry="13" fill="#F2A497"/></g>`,
+  sky85: `<g transform="translate(115 202)" ${S}><rect x="-26" y="-82" width="18" height="82" fill="#A8D3E6"/><rect x="8" y="-82" width="18" height="82" fill="#A8D3E6"/><path d="M-12-82H12V-132L0-148L-12-132Z" fill="#FFFCF6"/></g>`,
+  dragon_tiger: `<g transform="translate(260 198)" ${S}><path d="M-36 0H36" stroke-width="5"/><rect x="-32" y="-44" width="20" height="44" fill="#F6D27A"/><path d="M-38-42H-6L-22-58Z" fill="#F2A497"/><rect x="12" y="-44" width="20" height="44" fill="#B9DAA5"/><path d="M6-42H38L22-58Z" fill="#F2A497"/></g>`,
+  canyon: `<g transform="translate(180 184)" ${S}><path d="M-85-24Q0-42 85-24" fill="none" stroke="#F2A497" stroke-width="7"/><path d="M-85-24V12M85-24V12" stroke="#F2A497" stroke-width="6"/></g>`,
+  hk_skyline: `<g transform="translate(115 200)" ${S}><rect x="-56" y="-92" width="26" height="92" fill="#FFFCF6"/><rect x="-24" y="-126" width="28" height="126" fill="#A8D3E6"/><path d="M-24-96L4-126M4-96L-24-66" stroke="${INK}" stroke-width="2.5"/><rect x="10" y="-110" width="24" height="110" fill="#F6D27A"/><rect x="38" y="-76" width="22" height="76" fill="#F2A497"/></g>`,
+  st_pauls: `<g transform="translate(120 202)" ${S}><rect x="-38" y="-86" width="76" height="86" fill="#FFFCF6"/><path d="M-28-86L0-118L28-86Z" fill="#F6D27A"/><path d="M-10 0v-24a10 10 0 0 1 20 0V0Z" fill="#A8D3E6"/><rect x="-28" y="-44" width="12" height="16" rx="6" fill="#A8D3E6"/><rect x="16" y="-44" width="12" height="16" rx="6" fill="#A8D3E6"/><rect x="-8" y="-74" width="16" height="20" rx="8" fill="#A8D3E6"/></g>`,
+  n_seoul: `<g transform="translate(115 202)" ${S}><path d="M-36 0Q0-30 36 0Z" fill="#B9DAA5"/><rect x="-6" y="-102" width="12" height="90" fill="#FFFCF6"/><rect x="-16" y="-116" width="32" height="18" rx="4" fill="#F2A497"/><rect x="-12" y="-110" width="24" height="6" fill="#A8D3E6"/><path d="M0-116V-144"/></g>`,
+  gyeongbok: `<g transform="translate(260 202)" ${S}><rect x="-38" y="-36" width="76" height="36" fill="#FFFCF6"/><path d="M-46-34Q0-48 46-34L34-48H-34Z" fill="#A8D3E6"/><rect x="-24" y="-60" width="48" height="16" fill="#F2A497"/><path d="M-34-58Q0-72 34-58L22-72H-22Z" fill="#A8D3E6"/></g>`,
+  gwangan: `<g transform="translate(160 190)" ${S}><path d="M-130 0H130" stroke-width="5"/><path d="M-75 10V-66M75 10V-66" stroke="#FFFCF6" stroke-width="8"/><path d="M-75 10V-66M75 10V-66" stroke="${INK}" stroke-width="3"/><path d="M-130 0Q-100-22-75-66Q0-8 75-66Q100-22 130 0" fill="none" stroke="#F2A497" stroke-width="3"/></g>`,
+  dolhareubang: `<g transform="translate(115 202)" ${S}><rect x="-20" y="-58" width="40" height="58" rx="14" fill="#E8E4DF"/><path d="M-26-56Q0-72 26-56L22-46H-22Z" fill="#E8E4DF"/><circle cx="-7" cy="-38" r="4" fill="#FFFCF6"/><circle cx="7" cy="-38" r="4" fill="#FFFCF6"/><ellipse cx="0" cy="-30" rx="5" ry="3.5" fill="#E8E4DF"/><path d="M-14-14h10M4-14h10"/></g>`,
+  wat_arun: `<g transform="translate(120 198)" ${S}><path d="M-32 0L-14-112L0-132L14-112L32 0Z" fill="#FFFCF6"/><path d="M-26-26H26M-21-54H21M-16-82H16" stroke="#F6D27A" stroke-width="4"/><path d="M-44 0L-34-56L-24 0ZM24 0L34-56L44 0Z" fill="#F2A497"/></g>`,
+  doi_suthep: `<g transform="translate(120 202)" ${S}><path d="M-28 0Q-26-34 0-38Q26-34 28 0Z" fill="#F6D27A"/><path d="M-10-36L0-110L10-36Z" fill="#F6D27A"/><path d="M-40 0H40V-12H-40Z" fill="#FFFCF6"/></g>`,
+  karst: `<g transform="translate(135 190)" ${S}><path d="M-75 0Q-65-72-40-72Q-15-72-10 0Z" fill="#B9DAA5"/><path d="M0 0Q12-104 38-104Q64-104 76 0Z" fill="#B9DAA5"/><path d="M62 0Q74-58 92-58Q110-58 118 0Z" fill="#B9DAA5"/></g>`,
+  mbs: `<g transform="translate(130 198)" ${S}><rect x="-46" y="-86" width="18" height="86" fill="#FFFCF6"/><rect x="-10" y="-86" width="18" height="86" fill="#FFFCF6"/><rect x="26" y="-86" width="18" height="86" fill="#FFFCF6"/><path d="M-64-86H64L74-102H-56Z" fill="#A8D3E6"/></g>`,
+  merlion: `<g transform="translate(275 198)" ${S}><path d="M-12 0Q-14-36-4-48Q8-48 10-34Q12-14 18 0Z" fill="#FFFCF6"/><circle cx="-2" cy="-54" r="13" fill="#F6D27A"/><path d="M-12-52q-18 6-24 18" fill="none" stroke="#A8D3E6" stroke-width="3"/></g>`,
+  petronas: `<g transform="translate(120 202)" ${S}><path d="M-38 0L-34-106L-26-126L-18-106L-14 0ZM14 0L18-106L26-126L34-106L38 0Z" fill="#FFFCF6"/><rect x="-16" y="-58" width="32" height="7" fill="#A8D3E6"/><path d="M-26-126V-142M26-126V-142"/></g>`,
+  mosque: `<g transform="translate(265 202)" ${S}><rect x="-32" y="-36" width="64" height="36" fill="#FFFCF6"/><path d="M-24-36a24 24 0 0 1 48 0Z" fill="#A8D3E6"/><path d="M0-60v-12"/></g>`,
+  kek_lok_si: `<g transform="translate(115 202)" ${S}><rect x="-24" y="-30" width="48" height="30" fill="#FFFCF6"/><path d="M-30-28H30L22-40H-22Z" fill="#F2A497"/><rect x="-18" y="-62" width="36" height="22" fill="#FFFCF6"/><path d="M-24-60H24L16-72H-16Z" fill="#F6D27A"/><path d="M-12-72L0-108L12-72Z" fill="#F6D27A"/></g>`,
+  golden_bridge: `<g transform="translate(155 198)" ${S}><path d="M-110-58Q0-78 110-58" fill="none" stroke="#F6D27A" stroke-width="10"/><path d="M-110-58Q0-78 110-58" fill="none" stroke="${INK}" stroke-width="3"/><path d="M-42 0L-34-62M42 0L34-62" stroke="#E8E4DF" stroke-width="14"/></g>`,
+  pink_church: `<g transform="translate(120 202)" ${S}><rect x="-34" y="-64" width="68" height="64" fill="#F2A497"/><path d="M-14-64L0-124L14-64Z" fill="#F2A497"/><path d="M-34-64L-24-92L-14-64ZM14-64L24-92L34-64Z" fill="#FFFCF6"/><path d="M-10 0v-22a10 10 0 0 1 20 0V0Z" fill="#FFFCF6"/></g>`,
+  bali_gate: `<g transform="translate(125 198)" ${S}><path d="M-48 0L-38-88L-12-62V0ZM48 0L38-88L12-62V0Z" fill="#F2A497"/><path d="M-44-24H-16M-42-48H-16M16-24H44M16-48H42" stroke="#F6D27A" stroke-width="3"/></g>`,
+  opera_house: `<g transform="translate(128 198)" ${S}><path d="M-64 0Q-54-62-22-72Q-18-32-12 0Z" fill="#FFFCF6"/><path d="M-22 0Q-10-80 24-90Q26-38 30 0Z" fill="#FFFCF6"/><path d="M22 0Q32-56 58-62Q58-24 62 0Z" fill="#FFFCF6"/></g>`,
+  harbour_bridge: `<g transform="translate(265 196)" ${S}><path d="M-66 0a66 58 0 0 1 132 0" fill="none" stroke="#A8D3E6" stroke-width="8"/><path d="M-66 0a66 58 0 0 1 132 0" fill="none" stroke="${INK}" stroke-width="3"/><path d="M-76 0H76"/><rect x="-72" y="-26" width="12" height="26" fill="#FFFCF6"/><rect x="60" y="-26" width="12" height="26" fill="#FFFCF6"/></g>`,
+  sky_tower: `<g transform="translate(115 202)" ${S}><rect x="-9" y="-118" width="18" height="118" fill="#FFFCF6"/><rect x="-22" y="-102" width="44" height="18" rx="6" fill="#A8D3E6"/><path d="M0-118V-152"/></g>`,
+  diamond_head: `<g transform="translate(135 192)" ${S}><path d="M-95 0L-32-62L28-46L95 0Z" fill="#B9DAA5"/></g>`,
+  eiffel: `<g transform="translate(118 202)" ${S}><path d="M-36 0Q-14-56-6-132H6Q14-56 36 0H18Q12-26 0-26Q-12-26-18 0Z" fill="#F6D27A"/><path d="M-18-48H18M-11-84H11M0-132V-150"/></g>`,
+  arc: `<g transform="translate(260 202)" ${S}><rect x="-32" y="-64" width="64" height="64" fill="#FFFCF6"/><rect x="-36" y="-72" width="72" height="12" fill="#F2A497"/><path d="M-14 0v-32a14 14 0 0 1 28 0V0Z" fill="#A8D3E6"/></g>`,
+  big_ben: `<g transform="translate(115 202)" ${S}><rect x="-18" y="-104" width="36" height="104" fill="#F6D27A"/><path d="M-20-104L0-144L20-104Z" fill="#A8D3E6"/><circle cx="0" cy="-84" r="11" fill="#FFFCF6"/><path d="M0-84v-6M0-84h5" ${S2}/></g>`,
+  colosseum: `<g transform="translate(126 202)" ${S}><path d="M-56 0V-66H56V0Z" fill="#F6D27A"/><path d="M-56-66H8V-82H-56Z" fill="#F6D27A"/><g fill="#FFFCF6" stroke-width="2"><path d="M-42 0v-18a6 6 0 0 1 12 0V0ZM-18 0v-18a6 6 0 0 1 12 0V0ZM6 0v-18a6 6 0 0 1 12 0V0ZM30 0v-18a6 6 0 0 1 12 0V0Z"/><path d="M-42-34v-16a6 6 0 0 1 12 0v16ZM-18-34v-16a6 6 0 0 1 12 0v16ZM6-34v-16a6 6 0 0 1 12 0v16ZM30-34v-16a6 6 0 0 1 12 0v16Z"/></g></g>`,
+  dome_church: `<g transform="translate(262 202)" ${S}><rect x="-32" y="-44" width="64" height="44" fill="#FFFCF6"/><path d="M-24-44a24 24 0 0 1 48 0Z" fill="#A8D3E6"/><path d="M0-68v-14"/></g>`,
+  campanile: `<g transform="translate(112 200)" ${S}><rect x="-16" y="-104" width="32" height="104" fill="#F2A497"/><path d="M-18-104L0-144L18-104Z" fill="#B9DAA5"/><rect x="-9" y="-94" width="18" height="18" rx="3" fill="#FFFCF6"/></g>`,
+  rialto: `<g transform="translate(256 200)" ${S}><path d="M-52 0Q0-44 52 0H-52Z" fill="#FFFCF6"/><path d="M-34 0a34 22 0 0 1 68 0" fill="#A8D3E6"/></g>`,
+  sagrada: `<g transform="translate(122 200)" ${S}><rect x="-38" y="-56" width="76" height="56" fill="#F6D27A"/><path d="M-34-56L-26-124L-18-56ZM-12-56L-4-136L4-56ZM10-56L18-124L26-56Z" fill="#F2A497"/><circle cx="-26" cy="-126" r="4" fill="#F6D27A"/><circle cx="-4" cy="-138" r="4" fill="#F6D27A"/><circle cx="18" cy="-126" r="4" fill="#F6D27A"/></g>`,
+  windmill_nl: `<g transform="translate(115 202)" ${S}><path d="M-24 0L-14-88H14L24 0Z" fill="#F2A497"/><path d="M-16-88a16 14 0 0 1 32 0Z" fill="#B9DAA5"/><g transform="translate(0 -76)"><g class="anim-sun"><path d="M-42-42L42 42M42-42L-42 42" stroke="${INK}" stroke-width="5" stroke-linecap="round"/><rect x="-38" y="-38" width="14" height="30" fill="#FFFCF6" stroke-width="2" transform="rotate(-45)"/><rect x="24" y="-38" width="14" height="30" fill="#FFFCF6" stroke-width="2" transform="rotate(45)"/><circle r="6" fill="#F6D27A"/></g></g></g>`,
+  canal_houses: `<g transform="translate(258 202)" ${S}><rect x="-46" y="-66" width="28" height="66" fill="#A8D3E6"/><path d="M-46-66L-32-84L-18-66Z" fill="#F2A497"/><rect x="-14" y="-76" width="28" height="76" fill="#F6D27A"/><path d="M-14-76L0-96L14-76Z" fill="#F2A497"/><rect x="18" y="-62" width="28" height="62" fill="#FFFCF6"/><path d="M18-62L32-80L46-62Z" fill="#B9DAA5"/></g>`,
+  matterhorn: `<g transform="translate(125 202)" ${S}><path d="M-76 0L-12-116Q6-124 14-92L76 0Z" fill="#A8D3E6"/><path d="M-12-116Q6-124 14-92L32-66L10-72L0-58L-18-76Z" fill="#FFFCF6"/></g>`,
+  charles_bridge: `<g transform="translate(125 200)" ${S}><rect x="-65" y="-22" width="130" height="22" fill="#FFFCF6"/><rect x="-30" y="-74" width="24" height="52" fill="#F6D27A"/><path d="M-32-74L-18-106L-4-74Z" fill="#F2A497"/><rect x="24" y="-68" width="22" height="46" fill="#F6D27A"/><path d="M22-68L35-98L48-68Z" fill="#F2A497"/></g>`,
+  hallstatt: `<g transform="translate(115 200)" ${S}><rect x="-24" y="-54" width="48" height="54" fill="#FFFCF6"/><path d="M-12-54L0-118L12-54Z" fill="#F2A497"/><path d="M-28-54L28-54L18-68H-18Z" fill="#B9DAA5"/></g>`,
+  iceland_church: `<g transform="translate(115 200)" ${S}><rect x="-42" y="-44" width="14" height="44" fill="#FFFCF6"/><rect x="-28" y="-66" width="14" height="66" fill="#FFFCF6"/><rect x="-14" y="-96" width="28" height="96" fill="#FFFCF6"/><path d="M-14-96L0-124L14-96Z" fill="#A8D3E6"/><rect x="14" y="-66" width="14" height="66" fill="#FFFCF6"/><rect x="28" y="-44" width="14" height="44" fill="#FFFCF6"/></g>`,
+  liberty: `<g transform="translate(112 200)" ${S}><rect x="-18" y="-36" width="36" height="36" fill="#F6D27A"/><path d="M-12-36L-10-86H10L12-36Z" fill="#B9DAA5"/><circle cx="0" cy="-94" r="9" fill="#B9DAA5"/><path d="M-12-104L0-98L12-104M8-84L22-116" stroke-width="3"/><circle cx="22" cy="-120" r="4" fill="#F2A497"/></g>`,
+  empire_state: `<g transform="translate(262 200)" ${S}><rect x="-22" y="-92" width="44" height="92" fill="#FFFCF6"/><rect x="-14" y="-116" width="28" height="24" fill="#A8D3E6"/><path d="M-8-116L0-146L8-116Z" fill="#F6D27A"/></g>`,
+  hollywood: `<g transform="translate(135 198)" ${S}><path d="M-95 0Q-45-96 20-84Q65-76 95 0Z" fill="#B9DAA5"/><rect x="-54" y="-62" width="84" height="18" rx="4" fill="#FFFCF6"/><text x="-12" y="-48" text-anchor="middle" font-size="11" font-family="Huninn,sans-serif" fill="${INK}" stroke="none">HOLLYWOOD</text></g>`,
+  rockies: `<g transform="translate(128 202)" ${S}><path d="M-88 0L-34-88L8-36L52-106L98 0Z" fill="#A8D3E6"/><path d="M32-66L52-106L72-66L52-74Z" fill="#FFFCF6"/><path d="M-50-60L-34-88L-18-60L-34-68Z" fill="#FFFCF6"/></g>`,
+  burj_khalifa: `<g transform="translate(115 204)" ${S}><path d="M-24 0L-14-74L-8-126L0-164L8-126L14-74L24 0Z" fill="#A8D3E6"/><path d="M-12-74H12M-8-112H8" stroke="#FFFCF6" stroke-width="2"/></g>`,
+  sail_hotel: `<g transform="translate(262 202)" ${S}><path d="M-24 0Q28-44-16-94V0Z" fill="#FFFCF6"/><path d="M-16-94V-108"/></g>`,
+
+  /* 副地標 */
+  ferris: `<g transform="translate(268 134)" ${S2}><path d="M-18 68L0 0L18 68" fill="none" ${S}/><g class="anim-sun"><circle r="40" fill="none" stroke="${INK}" stroke-width="3"/><path d="M-40 0H40M0-40V40M-28-28L28 28M28-28L-28 28"/><circle cx="0" cy="-40" r="6" fill="#F2A497"/><circle cx="40" cy="0" r="6" fill="#F6D27A"/><circle cx="0" cy="40" r="6" fill="#A8D3E6"/><circle cx="-40" cy="0" r="6" fill="#B9DAA5"/></g></g>`,
+  palm: `<g transform="translate(268 204)" class="anim-sway"><path d="M0 0q10-38 0-72" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/><path d="M0-72q-24-16-42 6q22-4 42-6zM0-72q24-16 42 6q-22-4-42-6zM0-72q-10-26-34-26q20 10 34 26zM0-72q10-26 34-26q-20 10-34 26z" fill="#B9DAA5" ${S2}/></g>`,
+  snow_peak: `<g transform="translate(268 198)" ${S}><path d="M-54 0L0-84L54 0Z" fill="#A8D3E6"/><path d="M-20-52L0-84L20-52L6-58L0-48L-8-58Z" fill="#FFFCF6"/></g>`,
+  deer: `<g transform="translate(256 172)" class="anim-bob" ${S2}><ellipse cx="0" cy="18" rx="18" ry="10" fill="#F6D27A"/><path d="M-12 26v10M-4 27v9M6 27v9M14 26v10"/><path d="M12 12L18 0" stroke="${INK}" stroke-width="6"/><circle cx="20" cy="-4" r="8" fill="#F6D27A"/><path d="M16-12l-3-6M24-12l3-6"/></g>`,
+  elephant: `<g transform="translate(260 176)" class="anim-bob" ${S2}><ellipse cx="0" cy="14" rx="22" ry="15" fill="#A8D3E6"/><rect x="-14" y="22" width="8" height="12" fill="#A8D3E6"/><rect x="4" y="22" width="8" height="12" fill="#A8D3E6"/><circle cx="20" cy="10" r="11" fill="#A8D3E6"/><path d="M29 14q8 10 0 16" fill="none" stroke="${INK}" stroke-width="5"/><ellipse cx="14" cy="10" rx="6" ry="9" fill="#F2A497"/></g>`,
+  sheep: `<g transform="translate(262 184)" class="anim-bob" ${S2}><circle cx="-8" cy="4" r="10" fill="#FFFCF6"/><circle cx="6" cy="4" r="10" fill="#FFFCF6"/><circle cx="0" cy="-4" r="10" fill="#FFFCF6"/><circle cx="14" cy="6" r="6" fill="${INK}"/><path d="M-10 14v8M8 14v8"/></g>`,
+  koala_tree: `<g transform="translate(260 202)"><path d="M0 0V-74" stroke="${INK}" stroke-width="11" stroke-linecap="round"/><circle cx="-10" cy="-76" r="14" fill="#B9DAA5" ${S}/><circle cx="12" cy="-74" r="14" fill="#B9DAA5" ${S}/><g class="anim-bob"><circle cx="14" cy="-42" r="10" fill="#E8E4DF" ${S}/><ellipse cx="15" cy="-39" rx="3" ry="4" fill="${INK}"/></g></g>`,
+  clock_tower: `<g transform="translate(262 202)" ${S}><rect x="-16" y="-88" width="32" height="88" fill="#F2A497"/><path d="M-18-88L0-112L18-88Z" fill="#F6D27A"/><circle cx="0" cy="-68" r="9" fill="#FFFCF6"/></g>`,
+  windmill: `<g transform="translate(262 200)" ${S}><path d="M-16 0L-10-64H10L16 0Z" fill="#FFFCF6"/><g transform="translate(0 -58)"><g class="anim-sun"><path d="M-26 0H26M0-26V26" stroke="#F2A497" stroke-width="5"/></g></g></g>`,
+  tuktuk: `<g transform="translate(262 200)" ${S2}><rect x="-24" y="-30" width="48" height="24" rx="8" fill="#A8D3E6"/><path d="M-24-28Q0-42 24-28Z" fill="#F6D27A"/><circle cx="-14" cy="-4" r="6" fill="${INK}"/><circle cx="14" cy="-4" r="6" fill="${INK}"/></g>`,
+  junk_boat: `<g transform="translate(262 194)" class="anim-float" ${S2}><path d="M-32 0H32L22 14H-22Z" fill="#F6D27A"/><path d="M0 0V-58"/><path d="M0-54L24-34L0-10Z" fill="#F2A497"/><path d="M-2-48L-22-30L-2-12Z" fill="#F2A497"/></g>`,
+  lighthouse: `<g transform="translate(268 196)" ${S}><path d="M-12 0L-7-68H7L12 0Z" fill="#FFFCF6"/><rect x="-9" y="-38" width="18" height="12" fill="#F2A497"/><rect x="-9" y="-80" width="18" height="12" fill="#F6D27A"/></g>`,
+  bridge: `<g transform="translate(262 196)" ${S}><path d="M-48 0H48" stroke-width="4"/><path d="M-18 0V-44M18 0V-44"/><path d="M-48 0L-18-44L18-44L48 0" fill="none" stroke="#F2A497"/></g>`,
+  turtle_tower: `<g transform="translate(262 196)" ${S}><rect x="-20" y="-32" width="40" height="32" fill="#FFFCF6"/><path d="M-24-32H24L16-44H-16Z" fill="#F6D27A"/></g>`,
+  iceberg: `<g transform="translate(265 198)" ${S}><path d="M-44 0L-18-56L6-36L24-64L48 0Z" fill="#FFFCF6"/></g>`,
+  chalet: `<g transform="translate(262 202)" ${S}><rect x="-24" y="-38" width="48" height="38" fill="#F6D27A"/><path d="M-32-36L0-64L32-36Z" fill="#F2A497"/><rect x="-8" y="-22" width="16" height="22" fill="#FFFCF6"/></g>`,
+  steam_clock: `<g transform="translate(265 202)" ${S}><rect x="-12" y="-68" width="24" height="68" fill="#F2A497"/><circle cx="0" cy="-54" r="8" fill="#FFFCF6"/><g class="anim-puff"><circle cx="0" cy="-78" r="5" fill="#FFFCF6" ${S2}/></g></g>`,
+  balloon_sm: BALLOON(265, 92),
+  hills_bg: `<path d="M210 200Q250 154 295 192Q325 162 360 190V204H210Z" fill="#B9DAA5" ${S}/>`
+};
+
+/* 交通工具（沿道路或水面移動／飄浮） */
+const VEH = {
+  shinkansen: `<path d="M0 238H360" ${S}/><g transform="translate(0 208)"><g class="anim-tram"><path d="M0 4H88Q114 6 122 28H0Z" fill="#FFFCF6" ${S}/><path d="M0 19H118" stroke="#A8D3E6" stroke-width="5"/><rect x="10" y="9" width="12" height="7" rx="3" fill="#A8D3E6" stroke="${INK}" stroke-width="2"/><rect x="30" y="9" width="12" height="7" rx="3" fill="#A8D3E6" stroke="${INK}" stroke-width="2"/><rect x="50" y="9" width="12" height="7" rx="3" fill="#A8D3E6" stroke="${INK}" stroke-width="2"/><path d="M90 9Q104 10 108 17H90Z" fill="#A8D3E6" stroke="${INK}" stroke-width="2"/><circle cx="20" cy="29" r="3.5" fill="${INK}"/><circle cx="96" cy="29" r="3.5" fill="${INK}"/></g></g>`,
+  tram: `<path d="M0 240H360" ${S}/><g transform="translate(0 204)"><g class="anim-tram"><path d="M58 4L50-6H72" fill="none" ${S2}/><rect x="0" y="4" width="130" height="30" rx="8" fill="#B9DAA5" ${S}/><rect x="1.5" y="23" width="127" height="5" fill="#F6D27A"/><g fill="#A8D3E6" stroke="${INK}" stroke-width="2"><rect x="8" y="9" width="16" height="10" rx="3"/><rect x="30" y="9" width="16" height="10" rx="3"/><rect x="84" y="9" width="16" height="10" rx="3"/><rect x="106" y="9" width="16" height="10" rx="3"/></g><rect x="56" y="9" width="18" height="25" rx="2" fill="#FFFCF6" stroke="${INK}" stroke-width="2"/><circle cx="22" cy="36" r="4" fill="${INK}"/><circle cx="108" cy="36" r="4" fill="${INK}"/></g></g>`,
+  dingding: `<path d="M0 240H360" ${S}/><g transform="translate(0 194)"><g class="anim-tram"><rect x="10" y="0" width="84" height="40" rx="8" fill="#B9DAA5" ${S}/><rect x="12" y="18" width="80" height="6" fill="#F6D27A"/><g fill="#A8D3E6" stroke="${INK}" stroke-width="2"><rect x="18" y="6" width="14" height="9" rx="2"/><rect x="38" y="6" width="14" height="9" rx="2"/><rect x="58" y="6" width="14" height="9" rx="2"/><rect x="18" y="26" width="14" height="9" rx="2"/><rect x="58" y="26" width="14" height="9" rx="2"/></g><circle cx="28" cy="42" r="4" fill="${INK}"/><circle cx="76" cy="42" r="4" fill="${INK}"/></g></g>`,
+  double_decker: `<path d="M0 240H360" ${S}/><g transform="translate(0 192)"><g class="anim-tram"><rect x="6" y="4" width="96" height="40" rx="9" fill="#F2A497" ${S}/><g fill="#FFFCF6" stroke="${INK}" stroke-width="2"><rect x="14" y="10" width="14" height="10" rx="2"/><rect x="34" y="10" width="14" height="10" rx="2"/><rect x="54" y="10" width="14" height="10" rx="2"/><rect x="74" y="10" width="18" height="10" rx="2"/><rect x="14" y="26" width="14" height="10" rx="2"/><rect x="34" y="26" width="14" height="10" rx="2"/><rect x="54" y="26" width="14" height="10" rx="2"/></g><circle cx="26" cy="46" r="5" fill="${INK}"/><circle cx="80" cy="46" r="5" fill="${INK}"/></g></g>`,
+  mrt: `<path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><rect x="0" y="6" width="126" height="28" rx="12" fill="#FFFCF6" ${S}/><path d="M2 23H124" stroke="#A8D3E6" stroke-width="5"/><g fill="#A8D3E6" stroke="${INK}" stroke-width="2"><rect x="12" y="11" width="16" height="9" rx="3"/><rect x="36" y="11" width="16" height="9" rx="3"/><rect x="60" y="11" width="16" height="9" rx="3"/><rect x="84" y="11" width="16" height="9" rx="3"/></g><circle cx="24" cy="35" r="3.5" fill="${INK}"/><circle cx="100" cy="35" r="3.5" fill="${INK}"/></g></g>`,
+  alpine_train: `<path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><rect x="0" y="6" width="122" height="28" rx="8" fill="#F2A497" ${S}/><path d="M2 22H120" stroke="#FFFCF6" stroke-width="4"/><g fill="#FFFCF6" stroke="${INK}" stroke-width="2"><rect x="12" y="10" width="16" height="9" rx="2"/><rect x="36" y="10" width="16" height="9" rx="2"/><rect x="60" y="10" width="16" height="9" rx="2"/><rect x="84" y="10" width="16" height="9" rx="2"/></g><circle cx="24" cy="35" r="3.5" fill="${INK}"/><circle cx="98" cy="35" r="3.5" fill="${INK}"/></g></g>`,
+  coastal_train: `<path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><rect x="0" y="6" width="124" height="28" rx="10" fill="#F6D27A" ${S}/><g fill="#FFFCF6" stroke="${INK}" stroke-width="2"><rect x="12" y="11" width="16" height="9" rx="3"/><rect x="36" y="11" width="16" height="9" rx="3"/><rect x="60" y="11" width="16" height="9" rx="3"/><rect x="84" y="11" width="16" height="9" rx="3"/></g><circle cx="24" cy="35" r="3.5" fill="${INK}"/><circle cx="100" cy="35" r="3.5" fill="${INK}"/></g></g>`,
+  capsule_train: `<path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><rect x="10" y="6" width="44" height="26" rx="9" fill="#F2A497" ${S}/><rect x="62" y="6" width="44" height="26" rx="9" fill="#F6D27A" ${S}/><rect x="18" y="11" width="28" height="11" rx="3" fill="#A8D3E6" ${S2}/><rect x="70" y="11" width="28" height="11" rx="3" fill="#A8D3E6" ${S2}/></g></g>`,
+  yellow_cab: `<path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><path d="M12 28v-9l8-11h26l10 11h6v9z" fill="#F6D27A" ${S}/><path d="M23 11h10v8h-15zM37 11h9l7 8H37z" fill="#A8D3E6" ${S2}/><circle cx="24" cy="29" r="5" fill="#FFFCF6" ${S}/><circle cx="52" cy="29" r="5" fill="#FFFCF6" ${S}/></g></g>`,
+  car: `<path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><path d="M12 28v-9l8-11h26l10 11h6v9z" fill="#F2A497" ${S}/><path d="M23 11h10v8h-15zM37 11h9l7 8H37z" fill="#A8D3E6" ${S2}/><circle cx="24" cy="29" r="5" fill="#FFFCF6" ${S}/><circle cx="52" cy="29" r="5" fill="#FFFCF6" ${S}/></g></g>`,
+  palm_car: `<path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><path d="M12 28v-9l8-11h26l10 11h6v9z" fill="#A8D3E6" ${S}/><circle cx="24" cy="29" r="5" fill="#FFFCF6" ${S}/><circle cx="52" cy="29" r="5" fill="#FFFCF6" ${S}/></g></g>`,
+  scooter: `<path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><path d="M18 24h24l-4-16h8" fill="none" ${S}/><rect x="14" y="14" width="22" height="10" rx="5" fill="#F2A497" ${S2}/><circle cx="18" cy="28" r="5" fill="#FFFCF6" ${S}/><circle cx="44" cy="28" r="5" fill="#FFFCF6" ${S}/></g></g>`,
+  trishaw: `<path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><rect x="10" y="6" width="26" height="20" rx="6" fill="#F2A497" ${S2}/><circle cx="18" cy="28" r="5" fill="#FFFCF6" ${S}/><circle cx="46" cy="28" r="5" fill="#FFFCF6" ${S}/></g></g>`,
+  ferry: `<g transform="translate(0 206)"><g class="anim-tram"><path d="M6 18h76l-8 14H14z" fill="#B9DAA5" ${S}/><rect x="18" y="4" width="46" height="14" rx="4" fill="#FFFCF6" ${S2}/><rect x="24" y="8" width="12" height="6" fill="#A8D3E6"/><rect x="42" y="8" width="12" height="6" fill="#A8D3E6"/></g></g>`,
+  cruise: `<g transform="translate(0 198)"><g class="anim-tram"><path d="M6 26h96l-10 14H16z" fill="#FFFCF6" ${S}/><rect x="20" y="10" width="64" height="16" rx="4" fill="#A8D3E6" ${S2}/><rect x="34" y="0" width="12" height="10" fill="#F2A497" ${S2}/></g></g>`,
+  boat: `<g transform="translate(150 204)" class="anim-float"><path d="M-24 12h48l-8 12h-32z" fill="#F2A497" ${S2}/><path d="M0 12V-16L18 6H0Z" fill="#FFFCF6" ${S2}/></g>`,
+  river_boat: `<g transform="translate(160 202)" class="anim-float"><path d="M-36 12h72l-10 12h-52z" fill="#F6D27A" ${S2}/><path d="M-24 12v-12h48v12" fill="#F2A497" ${S2}/></g>`,
+  gondola_boat: `<g transform="translate(160 206)" class="anim-float"><path d="M-42 6Q0 22 42 6L34 16Q0 26-34 16Z" fill="${INK}"/><rect x="-12" y="4" width="22" height="8" rx="3" fill="#F2A497" ${S2}/></g>`,
+  longtail: `<g transform="translate(160 206)" class="anim-float"><path d="M-36 8Q0 20 40 2L30 14H-28Z" fill="#F6D27A" ${S2}/><path d="M-18-8h24v16h-24z" fill="#F2A497" ${S2}/></g>`,
+  junk_boat: `<g transform="translate(180 200)" class="anim-float"><path d="M-28 12H28L20 22H-20Z" fill="#F6D27A" ${S2}/><path d="M0 12V-30L20-12L0 4Z" fill="#F2A497" ${S2}/></g>`,
+  whaleshark: `<g transform="translate(185 196)" class="anim-float"><path d="M-28 8Q0-8 28 8Q0 20-28 8Z" fill="#A8D3E6" ${S2}/><path d="M-28 8L-38 0V16Z" fill="#A8D3E6" ${S2}/><circle cx="6" cy="6" r="2" fill="#FFFCF6"/><circle cx="-4" cy="9" r="2" fill="#FFFCF6"/></g>`,
+  whale: `<g transform="translate(200 198)" class="anim-float"><path d="M-26 10Q0-12 24 8Q10 18-26 10Z" fill="#A8D3E6" ${S2}/><path d="M24 8l12-8v12z" fill="#A8D3E6" ${S2}/><path d="M-6-4q-6-10-10-6M-6-4q6-10 10-6" fill="none" stroke="#FFFCF6" stroke-width="2.5"/></g>`,
+  penguin: `<g transform="translate(200 184)" class="anim-hop" ${S2}><ellipse cx="0" cy="14" rx="11" ry="15" fill="${INK}"/><ellipse cx="0" cy="16" rx="7" ry="11" fill="#FFFCF6"/><path d="M-3 8h6l-3 4z" fill="#F6D27A"/></g>`,
+  swan: `<g transform="translate(190 202)" class="anim-float" ${S2}><ellipse cx="0" cy="10" rx="16" ry="9" fill="#FFFCF6"/><path d="M10 8Q18-10 10-12Q6-12 8-4" fill="none" stroke="#FFFCF6" stroke-width="6"/><path d="M10 8Q18-10 10-12" fill="none" stroke="${INK}" stroke-width="2.5"/><path d="M12-12l6 2-5 3z" fill="#F2A497"/></g>`,
+  surf: `<g transform="translate(185 204)" class="anim-float" ${S2}><ellipse cx="0" cy="8" rx="22" ry="6" fill="#F2A497"/><path d="M-10 6h20" stroke="#FFFCF6" stroke-width="3"/></g>`,
+  camel: `<g transform="translate(205 186)" class="anim-bob" ${S2}><path d="M-18 14q6-14 14 0q8-14 14 0v10h-28z" fill="#F2A497"/><path d="M-14 24v10M10 24v10M14 14l8-14h6" fill="none" stroke="${INK}" stroke-width="4"/></g>`,
+  supertree: `<g transform="translate(205 200)" ${S2}><path d="M0 0V-42M-20-42Q0-28 20-42Z" fill="#B9DAA5"/></g>`,
+  gondola: `<g><path d="M180 54Q260 72 340 46" fill="none" ${S2}/><g class="anim-float" transform="translate(215 60)"><path d="M0 0V12" ${S2}/><rect x="-12" y="12" width="24" height="18" rx="5" fill="#F2A497" ${S}/><rect x="-7" y="15" width="14" height="7" rx="2" fill="#A8D3E6" ${S2}/></g></g>`,
+  pine_car: `<g transform="translate(38 204)" ${S2}><path d="M0 0L12-30L24 0Z" fill="#B9DAA5"/><path d="M22 0L32-24L42 0Z" fill="#B9DAA5"/></g><path d="M0 240H360" ${S}/><g transform="translate(0 206)"><g class="anim-tram"><path d="M12 28v-9l8-11h26l10 11h6v9z" fill="#F2A497" ${S}/><circle cx="24" cy="29" r="5" fill="#FFFCF6" ${S}/><circle cx="52" cy="29" r="5" fill="#FFFCF6" ${S}/></g></g>`
+};
+
+const FX = {
+  sakura: PETAL(70,28,"") + PETAL(190,14,"l2") + PETAL(285,36,"l3") + PETAL(130,20,"l4"),
+  maple:  LEAF(70,28,"#F2A497","") + LEAF(190,14,"#F6D27A","l2") + LEAF(320,38,"#F2A497","l3") + LEAF(40,26,"#F6D27A","l4"),
+  snow:   SNOWFLAKE(60,24,"") + SNOWFLAKE(150,12,"l2") + SNOWFLAKE(240,28,"l3") + SNOWFLAKE(310,16,"l4"),
+  balloon: BALLOON(265, 76),
+  sky_lanterns: `<g class="anim-float" ${S2}><rect x="220" y="34" width="16" height="22" rx="4" fill="#F6D27A"/><rect x="278" y="54" width="14" height="18" rx="4" fill="#F2A497"/></g>`,
+  tulips: `<g transform="translate(200 236)" ${S2}><circle cx="0" cy="-6" r="5" fill="#F2A497"/><circle cx="18" cy="-6" r="5" fill="#F6D27A"/><circle cx="36" cy="-6" r="5" fill="#F2A497"/></g>`,
+  gulls: `<g class="anim-float" stroke="${INK}" stroke-width="2.2" fill="none" stroke-linecap="round"><path d="M60 44q6-6 12 0q6-6 12 0"/><path d="M180 34q5-5 10 0q5-5 10 0"/></g>`,
+  stars: `<g fill="#F6D27A" stroke="${INK}" stroke-width="1.5"><circle cx="88" cy="28" r="3"/><circle cx="176" cy="20" r="2.5"/><circle cx="255" cy="36" r="3"/></g>`
+};
+
+const HERO = {
+  melbourne: () => `
+    <rect width="360" height="250" fill="#A8D3E6" opacity=".45"/>${SUN}
+    <g class="anim-cloud" transform="translate(90 -36)"><path d="${CLOUD}" fill="#FFFCF6" ${S}/></g>
+    <g class="anim-cloud c2" transform="translate(180 4) scale(.7)"><path d="${CLOUD}" fill="#FFFCF6" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/></g>
+    ${BALLOON(62, 58)}
+    <g ${S} fill="#FFFCF6"><rect x="140" y="112" width="26" height="90"/><rect x="170" y="92" width="24" height="110"/><rect x="216" y="70" width="22" height="132"/><rect x="216" y="60" width="22" height="12" fill="#F6D27A"/><path d="M227 60V48"/><rect x="290" y="102" width="26" height="100"/><rect x="318" y="124" width="32" height="78"/></g>
+    <g fill="#A8D3E6"><rect x="146" y="120" width="5" height="6"/><rect x="155" y="120" width="5" height="6"/><rect x="176" y="100" width="5" height="6"/><rect x="185" y="100" width="5" height="6"/><rect x="222" y="80" width="10" height="5"/><rect x="222" y="91" width="10" height="5"/><rect x="296" y="110" width="5" height="6"/><rect x="306" y="110" width="5" height="6"/><rect x="324" y="132" width="6" height="6"/><rect x="336" y="132" width="6" height="6"/></g>
+    <path d="M0 200H360V250H0Z" fill="#B9DAA5" ${S}/>
+    <g stroke="${INK}" stroke-linejoin="round">
+      <rect x="108" y="152" width="166" height="48" fill="#F6D27A" stroke-width="3"/><rect x="170" y="132" width="46" height="22" fill="#F6D27A" stroke-width="3"/>
+      <path d="M170 132a23 23 0 0 1 46 0z" fill="#B9DAA5" stroke-width="3"/><path d="M193 109v-7" stroke-width="3" stroke-linecap="round"/>
+      <rect x="252" y="116" width="22" height="38" fill="#F6D27A" stroke-width="3"/><path d="M249 116L263 99L277 116Z" fill="#B9DAA5" stroke-width="3"/>
+      <circle cx="263" cy="130" r="6" fill="#FFFCF6" stroke-width="2.5"/>
+      <g fill="#A8D3E6" stroke-width="2"><path d="M116 176v-8a5 5 0 0 1 10 0v8z"/><path d="M134 176v-8a5 5 0 0 1 10 0v8z"/><path d="M152 176v-8a5 5 0 0 1 10 0v8z"/><path d="M224 176v-8a5 5 0 0 1 10 0v8z"/><path d="M242 176v-8a5 5 0 0 1 10 0v8z"/><path d="M258 176v-8a5 5 0 0 1 10 0v8z"/></g>
+      <path d="M181 200v-16a12 12 0 0 1 24 0v16z" fill="#FFFCF6" stroke-width="3"/>
+    </g>
+    <path d="M30 202V112" stroke="${INK}" stroke-width="13" stroke-linecap="round"/><path d="M30 202V112" stroke="#FFFCF6" stroke-width="7" stroke-linecap="round"/>
+    <g class="anim-sway"><circle cx="18" cy="108" r="16" fill="#B9DAA5" ${S}/><circle cx="44" cy="102" r="18" fill="#B9DAA5" ${S}/><circle cx="30" cy="88" r="15" fill="#B9DAA5" ${S}/></g>
+    <ellipse cx="40" cy="160" rx="11" ry="15" fill="#E8E4DF" ${S}/>
+    <g class="anim-bob"><circle cx="33" cy="134" r="6" fill="#E8E4DF" ${S2}/><circle cx="53" cy="134" r="6" fill="#E8E4DF" ${S2}/><circle cx="43" cy="141" r="10" fill="#E8E4DF" ${S}/><ellipse cx="44" cy="144" rx="3" ry="4" fill="${INK}"/><circle cx="39" cy="139" r="1.5" fill="${INK}"/><circle cx="49" cy="139" r="1.5" fill="${INK}"/><circle cx="37" cy="145" r="2" fill="#F2A497"/><circle cx="51" cy="145" r="2" fill="#F2A497"/></g>
+    <g transform="translate(322 168)"><g class="anim-hop">
+      <path d="M-6 26Q-24 34-32 22" stroke="${INK}" stroke-width="8" stroke-linecap="round" fill="none"/><path d="M-6 26Q-24 34-32 22" stroke="#F2A497" stroke-width="3" stroke-linecap="round" fill="none"/>
+      <ellipse cx="6" cy="33" rx="12" ry="4" fill="#F2A497" ${S2}/><ellipse cx="0" cy="14" rx="12" ry="19" fill="#F2A497" ${S}/><ellipse cx="5" cy="19" rx="5" ry="9" fill="#FFFCF6"/>
+      <ellipse cx="2" cy="-19" rx="2.6" ry="6.5" fill="#F2A497" ${S2}/><ellipse cx="9" cy="-19" rx="2.6" ry="6.5" fill="#F2A497" ${S2}/><ellipse cx="7" cy="-9" rx="8" ry="7" fill="#F2A497" ${S}/>
+      <circle cx="9" cy="-10" r="1.5" fill="${INK}"/><circle cx="14.5" cy="-8" r="1.5" fill="${INK}"/>
+    </g></g>${VEH.tram}`,
+  generic: () => `
+    <rect width="360" height="250" fill="#A8D3E6" opacity=".45"/>${SUN}
+    <g class="anim-cloud" transform="translate(-20 -30)"><path d="${CLOUD}" fill="#FFFCF6" ${S}/></g>
+    <g class="anim-cloud c2" transform="translate(140 10) scale(.7)"><path d="${CLOUD}" fill="#FFFCF6" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/></g>
+    <g transform="translate(0 72)"><g class="anim-plane">
+      <path d="M-50 20H0" stroke="${INK}" stroke-width="2.5" stroke-dasharray="4 6" stroke-linecap="round"/>
+      ${CUTE_PLANE}
+    </g></g>
+    ${BALLOON(300, 110)}
+    ${GROUNDS.grass}
+    <path d="M150 250 Q170 228 182 206" fill="none" stroke="${INK}" stroke-width="18" stroke-linecap="round"/>
+    <path d="M150 250 Q170 228 182 206" fill="none" stroke="#FFFCF6" stroke-width="12" stroke-linecap="round"/>
+    <path d="M152 248 Q170 228 181 208" fill="none" stroke="#F6D27A" stroke-width="2.5" stroke-dasharray="5 6"/>
+    <g class="anim-sway"><path d="M60 210V186" ${S}/><circle cx="60" cy="176" r="14" fill="#F6D27A" ${S}/></g>
+    <g class="anim-sway" style="animation-delay:-2s"><path d="M88 208V194" ${S}/><circle cx="88" cy="186" r="10" fill="#F2A497" ${S}/></g>
+    <g transform="translate(250 160)"><g class="anim-hop">
+      <path d="M14 0V-10H34V0" fill="none" ${S}/><rect x="0" y="0" width="48" height="42" rx="10" fill="#F2A497" ${S}/><path d="M12 2V40M36 2V40" stroke="${INK}" stroke-width="2.5"/>
+      <circle cx="18" cy="18" r="2" fill="${INK}"/><circle cx="30" cy="18" r="2" fill="${INK}"/><path d="M20 25q4 4 8 0" fill="none" ${S2}/>
+      <rect x="31" y="27" width="11" height="8" rx="2" fill="#A8D3E6" stroke="${INK}" stroke-width="2" transform="rotate(-12 36 31)"/>
+      <circle cx="10" cy="46" r="3.5" fill="${INK}"/><circle cx="38" cy="46" r="3.5" fill="${INK}"/>
+    </g></g>`
+};
+
+function heroSVG(theme){
+  if (HERO[theme]) return `<svg viewBox="0 0 360 250" role="img" aria-label="旅行插圖">${HERO[theme]()}</svg>`;
+  const c = CITY_MAP[theme];
+  if (!c) return `<svg viewBox="0 0 360 250" role="img" aria-label="旅行插圖">${HERO.generic()}</svg>`;
+  return `<svg viewBox="0 0 360 250" role="img" aria-label="${esc(c.name)}插圖">
+    ${SKIES[c.sky] || SKIES.day}
+    ${GROUNDS[c.ground] || GROUNDS.grass}
+    ${LM[c.sec] || ""}
+    ${LM[c.lm] || ""}
+    ${VEH[c.veh] || ""}
+    ${FX[c.fx] || ""}
+  </svg>`;
+}
+
+const C64 = fill => `<circle cx="32" cy="32" r="28" fill="${fill}" ${S}/>`;
+const DAY_ICONS = {
+  plane:`${C64("#A8D3E6")}<g class="anim-float" transform="translate(5 13) scale(.92)">${CUTE_PLANE}</g>`,
+  tram:`${C64("#A8D3E6")}<g class="anim-float"><path d="M30 22l-5-8h12" fill="none" ${S2}/><rect x="12" y="22" width="40" height="22" rx="6" fill="#B9DAA5" ${S}/><rect x="13.5" y="36" width="37" height="4" fill="#F6D27A"/><rect x="17" y="26" width="9" height="7" rx="2" fill="#FFFCF6" ${S2}/><rect x="38" y="26" width="9" height="7" rx="2" fill="#FFFCF6" ${S2}/><rect x="28" y="26" width="8" height="18" fill="#FFFCF6" ${S2}/><circle cx="20" cy="46" r="3" fill="${INK}"/><circle cx="44" cy="46" r="3" fill="${INK}"/></g>`,
+  garden:`${C64("#F6D27A")}<rect x="12" y="44" width="40" height="8" rx="4" fill="#B9DAA5" ${S2}/><g class="anim-sway"><path d="M24 44V30" ${S}/><circle cx="24" cy="24" r="10" fill="#B9DAA5" ${S}/></g><path d="M34 42l8-4 8 4-8 4z" fill="#F2A497" ${S2}/><circle cx="45" cy="20" r="3" fill="#F2A497" ${S2}/>`,
+  museum:`${C64("#B9DAA5")}<path d="M14 24L32 13l18 11z" fill="#F6D27A" ${S}/><rect x="16" y="24" width="32" height="20" fill="#FFFCF6" ${S}/><path d="M22 28v12M32 28v12M42 28v12" ${S2}/><rect x="13" y="44" width="38" height="5" rx="2" fill="#F2A497" ${S2}/><g class="anim-float"><circle cx="48" cy="18" r="5" fill="#A8D3E6" ${S2}/></g>`,
+  car:`${C64("#F6D27A")}<path d="M10 48h44" ${S}/><g class="anim-float"><path d="M14 42v-8l6-9h20l8 9h3v8z" fill="#F2A497" ${S}/><path d="M22 28h7v6h-11zM33 28h6l5 6H33z" fill="#A8D3E6" ${S2}/><circle cx="22" cy="43" r="4.5" fill="#FFFCF6" ${S}/><circle cx="43" cy="43" r="4.5" fill="#FFFCF6" ${S}/></g>`,
+  apostles:`${C64("#A8D3E6")}<circle cx="44" cy="20" r="6" fill="#F2A497" ${S2}/><path d="M14 46V28q0-6 5-6t5 6v18zM28 46V22q0-6 6-6t6 6v24zM44 46V32q0-5 4-5t4 5v14z" fill="#F6D27A" ${S2}/><g class="anim-float"><path d="M6 48q6-4 12 0t12 0 12 0 12 0 12 0V60H6z" fill="#FFFCF6" ${S2}/></g>`,
+  gold:`${C64("#B9DAA5")}<ellipse cx="32" cy="38" rx="20" ry="9" fill="#F2A497" ${S}/><ellipse cx="32" cy="36" rx="14" ry="5" fill="#FFFCF6" ${S2}/><circle cx="27" cy="35" r="2.5" fill="#F6D27A" ${S2}/><circle cx="34" cy="37" r="2" fill="#F6D27A" ${S2}/><circle cx="38" cy="34" r="2.5" fill="#F6D27A" ${S2}/><g class="anim-pulse"><path d="M44 16v8M40 20h8M20 16v6M17 19h6" ${S2}/></g>`,
+  giraffe:`${C64("#B9DAA5")}<g class="anim-bob"><path d="M28 52V22" stroke="${INK}" stroke-width="11" stroke-linecap="round"/><path d="M28 52V22" stroke="#F6D27A" stroke-width="5" stroke-linecap="round"/><ellipse cx="34" cy="18" rx="9" ry="6" fill="#F6D27A" ${S}/><path d="M28 12V7M33 12V7" ${S2}/><circle cx="35" cy="17" r="1.5" fill="${INK}"/><circle cx="28" cy="32" r="2" fill="#F2A497"/><circle cx="28" cy="42" r="2" fill="#F2A497"/></g>`,
+  firework:`${C64("#A8D3E6")}<g class="anim-pulse"><path d="M24 26V12M24 26l10-10M24 26h14M24 26l10 10M24 26v14M24 26l-10 10M24 26H10M24 26L14 16" stroke="#F2A497" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="26" r="3" fill="#F6D27A" ${S2}/></g><g class="anim-pulse" style="animation-delay:-.9s"><path d="M44 40v-8M44 40l6-6M44 40h8M44 40l6 6M44 40v8M44 40l-6 6M44 40h-8M44 40l-6-6" stroke="#F6D27A" stroke-width="3" stroke-linecap="round"/><circle cx="44" cy="40" r="2.5" fill="#FFFCF6" ${S2}/></g>`,
+  steam:`${C64("#B9DAA5")}<g class="anim-puff"><circle cx="20" cy="14" r="4" fill="#FFFCF6" ${S2}/></g><g class="anim-puff p2"><circle cx="15" cy="10" r="3" fill="#FFFCF6" ${S2}/></g><path d="M10 48h44" ${S}/><rect x="18" y="18" width="6" height="10" fill="${INK}"/><rect x="12" y="28" width="28" height="14" rx="5" fill="#F2A497" ${S}/><rect x="38" y="20" width="14" height="22" rx="2" fill="#F6D27A" ${S}/><rect x="42" y="24" width="6" height="6" fill="#FFFCF6" ${S2}/><circle cx="20" cy="45" r="4" fill="#FFFCF6" ${S}/><circle cx="32" cy="45" r="4" fill="#FFFCF6" ${S}/><circle cx="45" cy="45" r="4" fill="#FFFCF6" ${S}/>`,
+  palm:`${C64("#F6D27A")}<path d="M6 44h52v16H6z" fill="#A8D3E6" opacity=".9"/><path d="M6 44q8-3 16 0t16 0 16 0" fill="none" ${S2}/><g class="anim-sway"><path d="M30 46q4-14 0-26" fill="none" stroke="${INK}" stroke-width="5" stroke-linecap="round"/><path d="M30 20q-10-6-18 2q10-1 18-2zM30 20q10-6 18 2q-10-1-18-2zM30 20q-4-10-14-10q8 4 14 10zM30 20q4-10 14-10q-8 4-14 10z" fill="#B9DAA5" ${S2}/></g><circle cx="48" cy="38" r="5" fill="#F2A497" ${S2}/>`,
+  torii:`${C64("#B9DAA5")}<g class="anim-float"><rect x="20" y="22" width="6" height="30" rx="2" fill="#F2A497" ${S2}/><rect x="38" y="22" width="6" height="30" rx="2" fill="#F2A497" ${S2}/><rect x="15" y="27" width="34" height="5" rx="2" fill="#F2A497" ${S2}/><path d="M10 20Q32 26 54 20L52 14Q32 20 12 14Z" fill="#F2A497" ${S2}/></g>`,
+  pagoda:`${C64("#F6D27A")}<g class="anim-sway"><path d="M32 8v8" ${S}/><rect x="25" y="40" width="14" height="14" fill="#FFFCF6" ${S2}/><rect x="27" y="27" width="10" height="11" fill="#FFFCF6" ${S2}/><path d="M14 44Q32 37 50 44L43 37H21Z" fill="#F2A497" ${S2}/><path d="M17 31Q32 25 47 31L41 24H23Z" fill="#F2A497" ${S2}/><path d="M21 19Q32 14 43 19L38 14H26Z" fill="#F2A497" ${S2}/></g>`,
+  deer:`${C64("#F2A497")}<g class="anim-bob"><circle cx="32" cy="36" r="13" fill="#F6D27A" ${S}/><path d="M26 24l-4-9M23 18l-5-1M38 24l4-9M41 18l5-1" ${S2}/><ellipse cx="17" cy="30" rx="5" ry="3" fill="#F6D27A" ${S2}/><ellipse cx="47" cy="30" rx="5" ry="3" fill="#F6D27A" ${S2}/><circle cx="27" cy="35" r="2" fill="${INK}"/><circle cx="37" cy="35" r="2" fill="${INK}"/><ellipse cx="32" cy="42" rx="3.5" ry="2.5" fill="${INK}"/><circle cx="23" cy="40" r="2.5" fill="#F2A497"/><circle cx="41" cy="40" r="2.5" fill="#F2A497"/></g>`,
+  shop:`${C64("#F2A497")}<g class="anim-bob"><path d="M24 24v-4a8 8 0 0 1 16 0v4" fill="none" ${S}/><path d="M16 24h32l-3 26H19z" fill="#F6D27A" ${S}/><circle cx="26" cy="32" r="2" fill="${INK}"/><circle cx="38" cy="32" r="2" fill="${INK}"/><path d="M28 38q4 4 8 0" fill="none" ${S2}/></g>`,
+  food:`${C64("#F6D27A")}<g class="anim-puff"><path d="M26 12q-3 4 0 8" fill="none" ${S2}/></g><g class="anim-puff p2"><path d="M36 10q-3 4 0 8" fill="none" ${S2}/></g><path d="M12 30h40q0 18-20 18T12 30z" fill="#FFFCF6" ${S}/><path d="M18 30q14-8 28 0" fill="#F2A497" ${S2}/><path d="M40 16l12-6M42 20l12-4" ${S2}/>`
+};
+const dayIcon = k => `<svg viewBox="0 0 64 64" aria-hidden="true">${DAY_ICONS[k] || DAY_ICONS.plane}</svg>`;
+
+const KOALA64 = `${C64("#F6D27A")}<circle cx="16" cy="24" r="8" fill="#E8E4DF" ${S}/><circle cx="48" cy="24" r="8" fill="#E8E4DF" ${S}/><circle cx="32" cy="35" r="15" fill="#E8E4DF" ${S}/><ellipse cx="32" cy="38" rx="4" ry="5.5" fill="${INK}"/><circle cx="25" cy="32" r="2" fill="${INK}"/><circle cx="39" cy="32" r="2" fill="${INK}"/><circle cx="23" cy="40" r="2.5" fill="#F2A497"/><circle cx="41" cy="40" r="2.5" fill="#F2A497"/>`;
+const SUITCASE64 = `${C64("#A8D3E6")}<g class="anim-bob"><path d="M26 18v-5h12v5" fill="none" ${S}/><rect x="16" y="18" width="32" height="30" rx="7" fill="#F2A497" ${S}/><path d="M24 20v26M40 20v26" stroke="${INK}" stroke-width="2.5"/><circle cx="28" cy="31" r="1.8" fill="${INK}"/><circle cx="36" cy="31" r="1.8" fill="${INK}"/><path d="M29 36q3 3 6 0" fill="none" ${S2}/></g>`;
+const MINI_BADGE = {
+  koala: KOALA64, torii: DAY_ICONS.torii, deer: DAY_ICONS.deer, palm: DAY_ICONS.palm,
+  castle:`${C64("#B9DAA5")}<path d="M16 48l4-10h24l4 10z" fill="#A8D3E6" ${S2}/><rect x="20" y="28" width="24" height="10" fill="#FFFCF6" ${S2}/><path d="M16 28Q32 22 48 28L42 22H22Z" fill="#B9DAA5" ${S2}/><rect x="24" y="16" width="16" height="8" fill="#FFFCF6" ${S2}/><path d="M20 18Q32 11 44 18L36 12H28Z" fill="#F2A497" ${S2}/>`,
+  tower:`${C64("#A8D3E6")}<path d="M22 50L30 12h4l8 38z" fill="#F2A497" ${S2}/><rect x="25" y="28" width="14" height="5" fill="#FFFCF6" ${S2}/><circle cx="32" cy="10" r="3" fill="#F6D27A" stroke="${INK}" stroke-width="2"/>`,
+  mountain:`${C64("#A8D3E6")}<path d="M10 46L26 20l8 12 8-16 12 30z" fill="#B9DAA5" ${S2}/><path d="M35 28l7-12 5 12-5-2z" fill="#FFFCF6" stroke="${INK}" stroke-width="2"/>`,
+  snow:`${C64("#A8D3E6")}<circle cx="32" cy="38" r="10" fill="#FFFCF6" ${S2}/><circle cx="32" cy="24" r="7" fill="#FFFCF6" ${S2}/><path d="M26 18h12l-2-5H28z" fill="#F2A497" stroke="${INK}" stroke-width="2"/><circle cx="30" cy="23" r="1.3" fill="${INK}"/><circle cx="34" cy="23" r="1.3" fill="${INK}"/>`,
+  sea:`${C64("#F6D27A")}<circle cx="38" cy="20" r="6" fill="#F2A497" ${S2}/><path d="M10 38q8-4 16 0t16 0 12 0v14H10z" fill="#A8D3E6" ${S2}/>`,
+  ship:`${C64("#B9DAA5")}<path d="M14 36h36l-6 10H20z" fill="#F2A497" ${S2}/><rect x="22" y="24" width="20" height="12" fill="#FFFCF6" ${S2}/><rect x="28" y="16" width="8" height="8" fill="#F6D27A" ${S2}/>`,
+  city:`${C64("#F6D27A")}<rect x="16" y="24" width="10" height="24" fill="#FFFCF6" ${S2}/><rect x="27" y="15" width="12" height="33" fill="#A8D3E6" ${S2}/><rect x="40" y="28" width="9" height="20" fill="#F2A497" ${S2}/>`,
+  temple:`${C64("#F2A497")}<rect x="20" y="28" width="24" height="18" fill="#FFFCF6" ${S2}/><path d="M14 28Q32 16 50 28z" fill="#F6D27A" ${S2}/><rect x="28" y="34" width="8" height="12" fill="#A8D3E6" stroke="${INK}" stroke-width="2"/>`,
+  town:`${C64("#B9DAA5")}<path d="M14 44L32 16l18 28z" fill="#F6D27A" ${S2}/><rect x="24" y="32" width="16" height="12" fill="#FFFCF6" ${S2}/>`,
+  windmill:`${C64("#A8D3E6")}<path d="M24 48l4-24h8l4 24z" fill="#F2A497" ${S2}/><path d="M18 14l28 28M46 14L18 42" stroke="${INK}" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="28" r="3" fill="#F6D27A" stroke="${INK}" stroke-width="2"/>`
+};
+function themeIcon(theme){
+  const c = CITY_MAP[theme];
+  const inner = c ? (MINI_BADGE[c.badge] || SUITCASE64) : SUITCASE64;
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${inner}</svg>`;
+}
+
+const HC = `<circle cx="26" cy="26" r="23" fill="#FFFCF6" ${S}/>`;
+const HOTEL_ICONS = {
+  city:`${HC}<rect x="13" y="22" width="12" height="20" fill="#A8D3E6" ${S2}/><rect x="25" y="13" width="14" height="29" fill="#F6D27A" ${S2}/><path d="M29 19h6M29 25h6M29 31h6M17 28h4M17 34h4" stroke="${INK}" stroke-width="2" stroke-linecap="round"/><path d="M10 42h32" ${S2}/>`,
+  coast:`${HC}<circle cx="34" cy="17" r="5" fill="#F2A497" ${S2}/><path d="M12 36V24q0-5 4-5t4 5v12zM22 36V28q0-4 3-4t3 4v8z" fill="#F6D27A" ${S2}/><path d="M6 36q5-3 10 0t10 0 10 0 10 0v10H6z" fill="#A8D3E6" ${S2}/>`,
+  town:`${HC}<path d="M12 26l9-8 9 8z" fill="#F2A497" ${S2}/><rect x="14" y="26" width="14" height="14" fill="#FFFCF6" ${S2}/><rect x="19" y="32" width="5" height="8" fill="#F6D27A" stroke="${INK}" stroke-width="2"/><path d="M30 40V20h10v20" fill="#B9DAA5" ${S2}/><path d="M35 20v-6" ${S2}/><path d="M9 40h34" ${S2}/>`
+};
+const SEC_ICON = {
+  flights:`<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="#A8D3E6" ${S}/><g class="anim-float" transform="translate(3 10) scale(.75)">${CUTE_PLANE}</g></svg>`,
+  days:`<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="#F6D27A" ${S}/><rect x="12" y="14" width="24" height="22" rx="5" fill="#FFFCF6" ${S2}/><path d="M12 21H36M18 11v6M30 11v6" ${S2}/><circle cx="24" cy="28" r="3" fill="#F2A497" stroke="${INK}" stroke-width="2"/></svg>`,
+  todo:`<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="#B9DAA5" ${S}/><path d="M15 25l6 6 12-14" fill="none" stroke="${INK}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  hotels:`<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="#F2A497" ${S}/><path d="M11 23L24 12l13 11" fill="none" ${S}/><rect x="15" y="22" width="18" height="14" rx="2" fill="#FFFCF6" ${S2}/><rect x="21" y="27" width="6" height="9" fill="#F6D27A" stroke="${INK}" stroke-width="2"/></svg>`,
+  prep:`<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="#A8D3E6" ${S}/><rect x="14" y="11" width="20" height="27" rx="4" fill="#FFFCF6" ${S2}/><rect x="19" y="8" width="10" height="6" rx="2" fill="#F6D27A" ${S2}/><path d="M19 21h10M19 27h10M19 33h6" ${S2}/></svg>`,
+  pack:`<svg viewBox="0 0 48 48" aria-hidden="true"><g class="anim-bob"><circle cx="24" cy="24" r="21" fill="#F6D27A" ${S}/><rect x="13" y="16" width="22" height="20" rx="5" fill="#F2A497" ${S2}/><path d="M20 16v-4h8v4M19 22v9M29 22v9" fill="none" ${S2}/></g></svg>`
+};
+const PLANE_MID = `<svg viewBox="0 0 92 34" aria-hidden="true"><path d="M4 26Q46 6 88 26" fill="none" stroke="${INK}" stroke-width="2.5" stroke-dasharray="4 5" stroke-linecap="round"/><g class="anim-float" transform="translate(29 -1) scale(.62)">${CUTE_PLANE}</g></svg>`;
+const FOOTER_KOALA = `<svg viewBox="0 0 150 70" aria-hidden="true"><path d="M10 30H140" stroke="${INK}" stroke-width="9" stroke-linecap="round"/><path d="M10 30H140" stroke="#FFFCF6" stroke-width="3" stroke-linecap="round"/><g class="anim-sway"><ellipse cx="75" cy="44" rx="14" ry="16" fill="#E8E4DF" ${S}/><circle cx="62" cy="50" r="6" fill="#E8E4DF" ${S2}/><circle cx="88" cy="50" r="6" fill="#E8E4DF" ${S2}/><ellipse cx="75" cy="51" rx="3.5" ry="4.5" fill="${INK}"/><circle cx="69" cy="45" r="1.6" fill="${INK}"/><circle cx="81" cy="45" r="1.6" fill="${INK}"/><circle cx="67" cy="52" r="2" fill="#F2A497"/><circle cx="83" cy="52" r="2" fill="#F2A497"/></g></svg>`;
+
+/* =====================================================================
+   路由（#/ 列表、#/t/:id 檢視、#/e/:id 編輯、#/new 新增）
+   ===================================================================== */
+const app = $("#app");
+let cleanups = [];
+let routeSeq = 0;
+let dirty = false;
+let currentHash = location.hash;
+let ignoreHash = false;
+const onCleanup = fn => cleanups.push(fn);
+
+function parseRoute(){
+  const parts = (location.hash.replace(/^#\/?/, "") || "").split("/");
+  return { view: parts[0] || "list", id: parts[1] ? decodeURIComponent(parts[1]) : null };
+}
+async function route(){
+  cleanups.forEach(f => { try{ f(); }catch{} }); cleanups = [];
+  const my = ++routeSeq;
+  const r = parseRoute();
+  window.scrollTo(0, 0);
+  try{
+    if (r.view === "t" && r.id) await viewTrip(r.id, my);
+    else if (r.view === "e" && r.id) await editTrip(r.id, my);
+    else if (r.view === "new") await editTrip(null, my);
+    else await viewList(my);
+  }catch(e){
+    if (my !== routeSeq || e.status === 401) return;
+    console.error(e);
+    showState("糟糕，載入失敗了", `${esc(e.message)}<br><a href="#/">回到行程列表</a>`);
+  }
+}
+window.addEventListener("hashchange", () => {
+  if (ignoreHash){ ignoreHash = false; return; }
+  if (dirty && !confirm("還有未儲存的修改，確定要離開嗎？")){ ignoreHash = true; location.hash = currentHash; return; }
+  dirty = false; currentHash = location.hash; route();
+});
+window.addEventListener("beforeunload", e => { if (dirty){ e.preventDefault(); e.returnValue = ""; } });
+const go = hash => { location.hash = hash; };
+
+function showState(title, html = ""){
+  app.innerHTML = `<div class="state"><svg viewBox="0 0 64 64" aria-hidden="true"><g class="anim-bob">${KOALA64}</g></svg><p>${esc(title)}</p>${html ? `<p class="muted" style="font-size:14px;margin-top:6px">${html}</p>` : ""}</div>`;
+}
+
+function notifyParent(view, id, title){
+  if (EMBEDDED) window.parent.postMessage({ type: "TRIP_ROUTE", view, id: id || null, title: title || "" }, window.location.origin);
+}
+
+/* =====================================================================
+   行程列表
+   ===================================================================== */
+async function viewList(my){
+  document.title = "我們的旅行手帳";
+  notifyParent("list", null, "");
+  const LOCK_BTN = EMBEDDED ? "" : `<a class="icon-btn" href="/?logout=1" aria-label="重新鎖上（回密碼畫面）" title="重新鎖上（回密碼畫面）"><svg viewBox="0 0 24 24" fill="none" stroke="${INK}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="3" fill="#F6D27A"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></a>`;
+  setNav(`${LOGO}<div class="nav-title">我們的旅行手帳</div>${LOCK_BTN}`);
+  showState("翻開旅行手帳中…");
+
+  let trips, offline = false;
+  try{ trips = await api.list(); store.set("cache:list", trips); }
+  catch(e){ if (e.status === 401) throw e; trips = store.get("cache:list"); offline = true; if (!trips) throw e; }
+  if (my !== routeSeq) return;
+
+  const withStatus = trips.map(t => ({ ...t, st: tripStatus(t), resolvedTheme: resolveTheme({ meta: t }) }));
+  const active = withStatus.filter(t => t.st.kind !== "done").sort((a,b) => (a.startDate || "9").localeCompare(b.startDate || "9"));
+  const done = withStatus.filter(t => t.st.kind === "done").sort((a,b) => (b.startDate || "").localeCompare(a.startDate || ""));
+  const COLORS = ["bg-yellow","bg-blue","bg-green","bg-coral"];
+  const card = (t, i) => `
+    <article class="card trip-card">
+      <div class="trip-top ${COLORS[i % 4]}">${themeIcon(t.resolvedTheme)}
+        <div style="min-width:0"><h2>${esc(t.title)}</h2>
+          <p>${isDate(t.startDate) ? `${fmtDate(t.startDate)} – ${fmtDate(t.endDate)}` : "尚未設定日期"}</p>
+          <span class="status">${esc(t.st.text)}</span></div>
+      </div>
+      <div class="trip-body">
+        ${t.tags.length ? `<div class="trip-tags">${t.tags.map(g => `<span class="tag">${esc(g)}</span>`).join("")}</div>` : ""}
+        <div class="trip-actions">
+          <button class="pill-btn" data-act="view" data-id="${esc(t.id)}">查看行程</button>
+          <button class="pill-btn paper" data-act="edit" data-id="${esc(t.id)}" ${offline ? "disabled" : ""}>編輯</button>
+          <button class="pill-btn paper" data-act="copy" data-id="${esc(t.id)}" ${offline ? "disabled" : ""} title="複製成新行程">複製</button>
+        </div>
+      </div>
+    </article>`;
+
+  app.innerHTML = `
+    ${offline ? `<p class="banner">目前離線，顯示上次載入的列表（無法新增或編輯）</p>` : ""}
+    <div class="shelf-head"><svg viewBox="0 0 64 64" aria-hidden="true"><g class="anim-float">${SUITCASE64}</g></svg>
+      <div><h1>我們的旅行手帳</h1><p>選一本行程，或開一本新的冒險（支援 50 個熱門城市自動配圖 ✈）</p></div></div>
+    <div class="trip-grid">
+      ${active.map(card).join("")}
+      <div><button class="new-card" id="newTrip" ${offline ? "disabled" : ""}>
+        <svg viewBox="0 0 64 64" aria-hidden="true">${C64("#B9DAA5")}<path d="M32 20v24M20 32h24" stroke="${INK}" stroke-width="4" stroke-linecap="round"/></svg>
+        新增一個行程</button></div>
+    </div>
+    ${done.length ? `<p class="section-label">已完成的旅程</p><div class="trip-grid">${done.map((t,i) => card(t, i + active.length)).join("")}</div>` : ""}`;
+
+  $("#newTrip").addEventListener("click", () => go("#/new"));
+  app.addEventListener("click", async e => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    const id = b.dataset.id;
+    if (b.dataset.act === "view") go(`#/t/${encodeURIComponent(id)}`);
+    else if (b.dataset.act === "edit") go(`#/e/${encodeURIComponent(id)}`);
+    else if (b.dataset.act === "copy"){
+      if (b.disabled) return;
+      b.disabled = true;
+      try{
+        const t = await api.get(id);
+        const { id: _i, rev: _r, updatedAt: _u, ...rest } = t;
+        rest.meta = { ...rest.meta, title: `${rest.meta.title}（副本）` };
+        const created = await api.create(rest);
+        toast("已複製，可以開始修改了！");
+        if (my === routeSeq) go(`#/e/${encodeURIComponent(created.id)}`);
+      }catch(err){ if (err.status !== 401) toast("複製失敗，請稍後再試", true); }
+      finally{ b.disabled = false; }
+    }
+  });
+}
+
+/* =====================================================================
+   行程檢視
+   ===================================================================== */
+async function viewTrip(id, my){
+  setNav(`<button class="icon-btn" id="backBtn" aria-label="回行程列表" title="回行程列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="nav-title">載入中…</div>`);
+  $("#backBtn").addEventListener("click", () => go("#/"));
+  showState("打開行程中…");
+
+  let t, offline = false;
+  try{ t = await api.get(id); store.set(`cache:trip:${id}`, t); }
+  catch(e){
+    if (e.status === 401) throw e;
+    if (e.status === 404){ store.del(`cache:trip:${id}`); if (my === routeSeq) showState("找不到這個行程", `可能已被刪除。<a href="#/">回到行程列表</a>`); return; }
+    t = store.get(`cache:trip:${id}`); offline = true; if (!t) throw e;
+  }
+  if (my !== routeSeq) return;
+  renderTrip(t, offline, my);
+}
+
+function renderTrip(t, offline, my){
+  const m = t.meta || {};
+  const theme = resolveTheme(t);
+  const key = k => `trip:${t.id}:${k}`;
+  const flights = t.flights || [], transport = t.transport || [], days = t.days || [], hotels = t.hotels || [];
+  const hasItems = groups => (groups || []).some(g => (g.items || []).length);
+  document.title = `${m.title}｜旅行手帳`;
+  notifyParent("t", t.id, m.title);
+
+  const secs = [["home","首頁"]];
+  if (flights.length || transport.length) secs.push(["flights","航班交通"]);
+  if (days.length) secs.push(["days","每日行程"]);
+  if (hasItems(t.todo)) secs.push(["todo","待辦"]);
+  if (hotels.length) secs.push(["hotels","住宿"]);
+  if (hasItems(t.prep)) secs.push(["prep","出發前"]);
+  if (hasItems(t.pack)) secs.push(["pack","行李"]);
+
+  setNav(`<button class="icon-btn" id="backBtn" aria-label="回行程列表" title="回行程列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="nav-links" id="navLinks">${secs.map(([id, n]) => `<button data-go="${id}">${n}</button>`).join("")}</div>
+    <button class="icon-btn yellow" id="editBtn" aria-label="編輯行程" title="編輯行程" ${offline ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L15.5 4.5a2.1 2.1 0 0 1 3 3L8 18z" fill="#FFFCF6" stroke="${INK}" stroke-width="2.4" stroke-linejoin="round"/><path d="M13.5 6.5l3 3" stroke="${INK}" stroke-width="2.4"/></svg></button>`);
+  $("#backBtn").addEventListener("click", () => go("#/"));
+  $("#editBtn").addEventListener("click", () => go(`#/e/${encodeURIComponent(t.id)}`));
+
+  const hotelFor = d => hotels.find(h => isDate(h.in) && isDate(h.out) && h.in <= d && d < h.out);
+  const usedTags = [...new Set(days.flatMap(d => (d.items || []).flatMap(i => i.tags || [])))].filter(k => TAG_OK(k));
+
+  const flightCard = f => `
+    <article class="card flight">
+      <div class="flight-top ${f.kind === "back" ? "bg-blue" : "bg-coral"}"><span class="pill">${esc(f.label || (f.kind === "back" ? "回程" : "去程"))}</span><span>${esc(f.date)}</span></div>
+      <div class="flight-route">
+        <div><div class="code">${esc(f.fromCode || "—")}</div><div class="city">${esc(f.fromCity)}</div><div class="ftime${f.fromTime ? "" : " muted"}">${esc(f.fromTime || "—")}</div></div>
+        <div class="route-mid">${PLANE_MID}</div>
+        <div><div class="code">${esc(f.toCode || "—")}</div><div class="city">${esc(f.toCity)}</div><div class="ftime${f.toTime ? "" : " muted"}">${esc(f.toTime || "—")}</div></div>
+      </div>
+      ${(f.info || []).length ? `<div class="dash"></div><dl class="flight-info">${f.info.map(r => `<div><dt>${esc(r.k)}</dt><dd>${esc(r.v)}</dd></div>`).join("")}</dl>` : ""}
+    </article>`;
+  const transCard = c => `
+    <article class="card flight">
+      <div class="flight-top bg-${CARD_COLORS[c.color] ? c.color : "yellow"}"><span class="pill">${esc(c.label || "交通")}</span><span>${esc(c.date)}</span></div>
+      ${(c.rows || []).length ? `<dl class="kv">${c.rows.map(r => `<dt>${esc(r.k)}</dt><dd>${esc(r.v)}</dd>`).join("")}</dl>` : ""}
+      ${c.hint ? `<p class="hint">${esc(c.hint)}</p>` : `<div style="height:4px"></div>`}
+    </article>`;
+  const HCOL = ["bg-green","bg-yellow","bg-blue","bg-coral"];
+  const hotelCard = (h, i) => {
+    const nights = isDate(h.in) && isDate(h.out) ? dayDiff(h.in, h.out) : null;
+    const q = encodeURIComponent([h.name, h.address].filter(Boolean).join(" "));
+    return `
+    <article class="card hotel">
+      <div class="hotel-top ${HCOL[i % 4]}"><svg viewBox="0 0 52 52" aria-hidden="true">${HOTEL_ICONS[h.icon] || HOTEL_ICONS.city}</svg>
+        <div><h3>${esc(h.name || "未命名住宿")}</h3><p><span class="hotel-no">${i+1}</span>${esc(h.area)}${nights ? `・${nights} 晚` : ""}</p></div></div>
+      <dl class="kv">
+        ${h.in ? `<dt>入住</dt><dd>${esc(fmtDate(h.in))}</dd>` : ""}
+        ${h.out ? `<dt>退房</dt><dd>${esc(fmtDate(h.out))}</dd>` : ""}
+        ${h.bookingNo ? `<dt>${esc(h.bookingLabel || "訂單")}</dt><dd>${esc(h.bookingNo)}</dd>` : ""}
+        ${h.address ? `<dt>地址</dt><dd>${esc(h.address)}</dd>` : ""}
+      </dl>
+      <div class="hotel-actions">
+        ${q ? `<a class="btn" href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">開啟地圖</a>` : ""}
+        ${h.bookingNo ? `<button class="btn alt" data-copy="${esc(h.bookingNo)}">複製訂單編號</button>` : ""}
+      </div>
+    </article>`;
+  };
+  const listSec = (id, title, small, icon) => `
+    <section id="${id}"><h2 class="sec-title">${SEC_ICON[icon]}${title}${small ? `<small>${esc(small)}</small>` : ""}</h2><div class="card" id="${id}List"></div></section>`;
+
+  const dateLine = isDate(m.startDate) ? `${fmtDate(m.startDate)} – ${fmtDate(m.endDate)}` : "";
+  app.innerHTML = `
+    ${offline ? `<p class="banner">目前離線，顯示上次載入的版本</p>` : ""}
+    <section id="home"><div class="card hero">${heroSVG(theme)}
+      <div class="hero-body">
+        ${(m.tags || []).length ? `<div class="hero-tags">${m.tags.map(g => `<span class="hero-tag">${esc(g)}</span>`).join("")}</div>` : ""}
+        <h1>${esc(m.title)}</h1>
+        ${dateLine ? `<p class="date">${dateLine}</p>` : ""}
+        <p class="cd-label" id="cdLabel"></p>
+        <div class="countdown" aria-live="off">
+          <div class="cd-box"><div class="cd-num" id="cdD">--</div><div class="cd-unit">天</div></div>
+          <div class="cd-box"><div class="cd-num" id="cdH">--</div><div class="cd-unit">時</div></div>
+          <div class="cd-box"><div class="cd-num" id="cdM">--</div><div class="cd-unit">分</div></div>
+          <div class="cd-box"><div class="cd-num" id="cdS">--</div><div class="cd-unit">秒</div></div>
+        </div>
+        <p class="cd-msg" id="cdMsg"></p>
+      </div></div></section>
+    ${flights.length || transport.length ? `<section id="flights"><h2 class="sec-title">${SEC_ICON.flights}航班與交通</h2><div class="flights">${flights.map(flightCard).join("")}${transport.map(transCard).join("")}</div></section>` : ""}
+    ${days.length ? `<section id="days"><h2 class="sec-title">${SEC_ICON.days}每日行程</h2>
+      <div class="day-tabs" role="tablist" aria-label="選擇日期" id="dayTabs">${days.map((d,i) => `
+        <button class="day-tab" role="tab" id="tab${i}" aria-controls="dayPanel" aria-selected="false" data-i="${i}">
+          ${d.badge ? `<i>${esc(d.badge)}</i>` : ""}<b>Day ${i+1}</b><span>${fmtShort(d.date) || "—"}</span><small>${d.date ? `週${weekOf(d.date)}` : ""}</small>
+        </button>`).join("")}</div>
+      ${usedTags.length ? `<div class="legend" aria-label="交通圖例">${Object.keys(TAGS).filter(k => usedTags.includes(k)).map(k => `<span class="tag ${TAGS[k][0]}">${TAGS[k][1]}</span>`).join("")}</div>` : ""}
+      <div class="card" id="dayPanel" role="tabpanel"></div></section>` : ""}
+    ${hasItems(t.todo) ? listSec("todo", "旅途待辦", "", "todo") : ""}
+    ${hotels.length ? `<section id="hotels"><h2 class="sec-title">${SEC_ICON.hotels}住宿資訊<small>${hotels.reduce((n,h) => n + (isDate(h.in) && isDate(h.out) ? dayDiff(h.in,h.out) : 0), 0) || ""}${hotels.some(h => isDate(h.in)) ? " 晚" : ""}</small></h2><div class="hotels" id="hotelList">${hotels.map(hotelCard).join("")}</div></section>` : ""}
+    ${hasItems(t.prep) ? listSec("prep", "出發前清單", "", "prep") : ""}
+    ${hasItems(t.pack) ? listSec("pack", "行李清單", m.packNote, "pack") : ""}
+    <footer>${FOOTER_KOALA}${esc(m.footer || "一路順風，玩得開心！")}</footer>`;
+
+  /* 倒數 */
+  const pad = n => String(n).padStart(2, "0");
+  const startAt = zonedToEpoch(m.countdownAt || (isDate(m.startDate) ? m.startDate + "T00:00" : ""), m.tz);
+  const endAt = zonedToEpoch(m.endAt || (isDate(m.endDate) ? m.endDate + "T23:59" : ""), m.tz);
+  function tick(){
+    const now = Date.now();
+    if (isNaN(startAt)){ $("#cdLabel").textContent = "還沒設定出發時間"; return; }
+    let diff = Math.max(0, startAt - now);
+    const d = Math.floor(diff/864e5); diff -= d*864e5;
+    const h = Math.floor(diff/36e5); diff -= h*36e5;
+    const mi = Math.floor(diff/6e4); diff -= mi*6e4;
+    const s = Math.floor(diff/1e3);
+    $("#cdD").textContent = d; $("#cdH").textContent = pad(h); $("#cdM").textContent = pad(mi); $("#cdS").textContent = pad(s);
+    if (now < startAt){
+      $("#cdLabel").textContent = m.countdownLabel || "距離出發還有";
+      $("#cdMsg").textContent = d <= 1 ? "快到了！護照和行李都準備好了嗎？" : "期待的日子一天天靠近 ♪";
+    } else if (isNaN(endAt) || now < endAt){
+      const n = isDate(m.startDate) ? dayDiff(m.startDate, todayIn(m.tz)) + 1 : null;
+      $("#cdLabel").textContent = "旅途進行中";
+      $("#cdMsg").textContent = n && n > 0 ? `今天是旅程第 ${n} 天，好好享受！` : "好好享受旅程！";
+    } else {
+      $("#cdLabel").textContent = "旅程結束";
+      $("#cdMsg").textContent = "歡迎回家！下一趟去哪裡呢？";
+    }
+  }
+  tick();
+  const timer = setInterval(tick, 1000);
+  onCleanup(() => clearInterval(timer));
+
+  /* 每日行程 */
+  if (days.length){
+    const tabs = $("#dayTabs"), panel = $("#dayPanel");
+    const renderDay = (i, animate) => {
+      const d = days[i];
+      tabs.querySelectorAll(".day-tab").forEach((b, j) => { b.setAttribute("aria-selected", j === i); b.tabIndex = j === i ? 0 : -1; });
+      panel.setAttribute("aria-labelledby", "tab" + i);
+      const h = d.date ? hotelFor(d.date) : null;
+      const stay = h ? h.name : d.stayNote;
+      const items = d.items || [];
+      panel.innerHTML = `
+        <div class="day-head">${dayIcon(d.icon)}
+          <div><h3>Day ${i+1}｜${esc(d.title || "自由安排")}</h3><p>${d.date ? `${d.date.replace(/-/g,"/")}（${weekOf(d.date)}）` : ""}${d.area ? `・${esc(d.area)}` : ""}</p></div>
+        </div>
+        ${items.length ? `<ol class="timeline">${items.map(it => `
+          <li class="tl-item${it.must ? " must" : ""}${it.time ? " has-time" : ""}">
+            <span class="tl-dot"></span>
+            ${it.time ? `<div class="tl-time">${esc(it.time)}</div>` : ""}
+            <div class="tl-card">
+              <div class="tl-title">${esc(it.title)}${it.must ? `<span class="must-badge">${STAR}必去</span>` : ""}</div>
+              ${it.note ? `<div class="tl-note">${esc(it.note)}</div>` : ""}
+              <div class="tags">${(it.tags || []).filter(TAG_OK).map(k => `<span class="tag ${TAGS[k][0]}">${TAGS[k][1]}</span>`).join("")}</div>
+            </div>
+          </li>`).join("")}</ol>` : `<p class="empty-day">這天還沒有安排，可以按右上角 ✏️ 新增</p>`}
+        ${stay ? `<div class="day-stay">${BED}<span>住宿：${esc(stay)}</span></div>` : ""}`;
+      if (animate && !reduced()){ panel.classList.remove("bounce"); void panel.offsetWidth; panel.classList.add("bounce"); }
+      store.set(key("day"), i);
+    };
+    tabs.addEventListener("click", e => {
+      const b = e.target.closest(".day-tab"); if (!b) return;
+      renderDay(+b.dataset.i, true); centerInRow(b);
+    });
+    tabs.addEventListener("keydown", e => {
+      if (!["ArrowLeft","ArrowRight"].includes(e.key)) return;
+      const cur = +tabs.querySelector('[aria-selected="true"]').dataset.i;
+      const n = (cur + (e.key === "ArrowRight" ? 1 : -1) + days.length) % days.length;
+      renderDay(n, true); tabs.children[n].focus(); centerInRow(tabs.children[n]);
+    });
+    let start = days.findIndex(d => d.date === todayIn(m.tz));
+    if (start < 0){ const s = store.get(key("day")); start = Number.isInteger(s) && s >= 0 && s < days.length ? s : 0; }
+    renderDay(start, false);
+    requestAnimationFrame(() => centerInRow(tabs.children[start], false));
+  }
+
+  /* 清單 */
+  const checklist = (elId, k, groups) => {
+    const el = $("#" + elId); if (!el) return;
+    const state = store.get(key(k)) || {};
+    el.innerHTML = `<div class="progress"><div class="bar"><i></i></div><span class="count"></span></div>` +
+      groups.filter(g => (g.items || []).length).map((g, gi) => `
+        <div class="group">${g.group ? `<h4>${esc(g.group)}</h4>` : ""}
+          <ul class="checklist">${g.items.map((it, ii) => {
+            const id = `${k}-${gi}-${ii}-${(it.t || "").slice(0, 20)}`;
+            return `<li><label class="check"><input type="checkbox" data-id="${esc(id)}" ${state[id] ? "checked" : ""}><span class="box">${CHECK_SVG}</span><span class="label">${esc(it.t)}${it.s ? `<small>${esc(it.s)}</small>` : ""}</span></label></li>`;
+          }).join("")}</ul></div>`).join("");
+    const update = () => {
+      const all = el.querySelectorAll("input"), done = el.querySelectorAll("input:checked").length;
+      el.querySelector(".bar i").style.width = (all.length ? Math.round(done / all.length * 100) : 0) + "%";
+      el.querySelector(".count").textContent = all.length && done === all.length ? "全部完成 🎉" : `${done} / ${all.length}`;
+    };
+    el.addEventListener("change", e => {
+      if (!e.target.matches("input")) return;
+      state[e.target.dataset.id] = e.target.checked; store.set(key(k), state); update();
+    });
+    update();
+  };
+  checklist("todoList", "todo", t.todo || []);
+  checklist("prepList", "prep", t.prep || []);
+  checklist("packList", "pack", t.pack || []);
+
+  $("#hotelList")?.addEventListener("click", async e => {
+    const b = e.target.closest("[data-copy]"); if (!b) return;
+    try{ await navigator.clipboard.writeText(b.dataset.copy); }catch{ toast("無法複製，請長按文字手動複製", true); return; }
+    const txt = b.textContent; b.textContent = "已複製！"; b.classList.add("copied");
+    setTimeout(() => { b.textContent = txt; b.classList.remove("copied"); }, 1500);
+  });
+
+  const links = [...document.querySelectorAll("#navLinks button")];
+  $("#navLinks").addEventListener("click", e => {
+    const b = e.target.closest("[data-go]"); if (!b) return;
+    document.getElementById(b.dataset.go)?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+  });
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      links.forEach(a => { const on = a.dataset.go === en.target.id; a.classList.toggle("active", on); if (on) centerInRow(a); });
+    });
+  }, { rootMargin: "-45% 0px -50% 0px" });
+  app.querySelectorAll("section").forEach(s => io.observe(s));
+  onCleanup(() => io.disconnect());
+}
+const TAG_OK = k => Object.prototype.hasOwnProperty.call(TAGS, k);
+function centerInRow(el, smooth = true){
+  if (!el) return;
+  const row = el.parentElement;
+  row.scrollTo({ left: el.offsetLeft - row.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: smooth && !reduced() ? "smooth" : "auto" });
+}
+
+/* =====================================================================
+   編輯器（支援 50 城市自動偵測與即時切換）
+   ===================================================================== */
+const KV = [{ k:"k", label:"項目", ph:"項目" }, { k:"v", label:"內容", ph:"內容" }];
+const CHECK_ITEM = [{ k:"t", label:"項目", ph:"項目" }, { k:"s", label:"備註", ph:"備註（選填）" }];
+const ITEM_FIELDS = [
+  { k:"time", label:"時間", ph:"09:30、早晨、約 19:30" },
+  { k:"must", label:"標記為「必去」", type:"checkbox" },
+  { k:"title", label:"行程內容", wide:true, ph:"例如：清水寺" },
+  { k:"note", label:"備註", type:"textarea", wide:true, ph:"交通方式、小提醒、預約資訊…" },
+  { k:"tags", label:"交通方式", type:"chips", wide:true, options: Object.fromEntries(Object.entries(TAGS).map(([k,v]) => [k, v[1]])) }
+];
+const DAY_FIELDS = [
+  { k:"date", label:"日期", type:"date" },
+  { k:"icon", label:"小插圖", type:"select", options: ICON_NAMES },
+  { k:"title", label:"當日主題", wide:true, ph:"例如：東山古都巡禮" },
+  { k:"area", label:"區域", ph:"例如：清水寺・祇園" },
+  { k:"badge", label:"日期角標（選填）", ph:"例如：自駕" },
+  { k:"stayNote", label:"沒有住宿時顯示的文字（選填）", wide:true, ph:"例如：夜班機返台 ✈（住宿會依入住日期自動顯示）" },
+  { k:"items", label:"時間軸", type:"list", wide:true, sub:true, addLabel:"新增一個行程點", empty:"還沒有行程點",
+    make: () => ({ time:"", title:"", note:"", tags:[], must:false }),
+    titleOf: (it) => [it.time, it.title].filter(Boolean).join("　") || "（新的行程點）", fields: ITEM_FIELDS }
+];
+const GROUP_FIELDS = [
+  { k:"group", label:"分類名稱", wide:true, ph:"例如：證件、寶寶用品" },
+  { k:"items", label:"項目", type:"list", wide:true, compact:true, addLabel:"新增項目", make: () => ({ t:"", s:"" }), fields: CHECK_ITEM }
+];
+const groupList = k => ({ k, type:"list", wide:true, collapse:true, addLabel:"新增分類", empty:"還沒有分類",
+  make: () => ({ group:"", items:[{ t:"", s:"" }] }), titleOf: g => `${g.group || "（未命名分類）"}・${(g.items || []).length} 項`, fields: GROUP_FIELDS, confirmDel:true });
+
+const EDIT_SECTIONS = [
+  { title:"基本資料", color:"#F6D27A", obj: t => t.meta, fields: [
+    { k:"title", label:"行程名稱 *（輸入城市名如大阪、東京、巴黎會自動配對主題）", wide:true, ph:"例如：2027大阪遊、巴黎親子自由行" },
+    { k:"startDate", label:"出發日期", type:"date" },
+    { k:"endDate", label:"回程日期", type:"date" },
+    { k:"tags", label:"小標籤（用逗號分隔）", type:"csv", wide:true, ph:"例如：5 天 4 夜, 2 大 1 小" },
+    { k:"theme", label:"首頁插圖主題（50 個熱門城市）", type:"select", options: THEMES },
+    { k:"tz", label:"目的地時區", type:"select", options: TZ_LIST },
+    { k:"countdownAt", label:"倒數到（當地時間，選填）", type:"datetime" },
+    { k:"countdownLabel", label:"倒數標語", ph:"例如：距離出發還有" },
+    { k:"endAt", label:"旅程結束時間（當地，選填）", type:"datetime" },
+    { k:"packNote", label:"行李清單小提示", ph:"例如：12 月約 14–26°C" },
+    { k:"footer", label:"頁尾祝福語", wide:true, ph:"例如：一路順風！" }
+  ]},
+  { title:"航班", color:"#F2A497", obj: t => t, fields: [
+    { k:"flights", type:"list", wide:true, collapse:true, addLabel:"新增航班", empty:"還沒有航班", confirmDel:true,
+      make: () => ({ kind:"go", label:"去程", date:"", fromCode:"", fromCity:"", fromTime:"", toCode:"", toCity:"", toTime:"", info:[{ k:"航班", v:"" }] }),
+      titleOf: f => `${f.label || "航班"}　${f.date || ""}　${f.fromCode || "?"} → ${f.toCode || "?"}`,
+      fields: [
+        { k:"kind", label:"類型（顏色）", type:"select", options: { go:"去程（粉）", back:"回程（藍）" } },
+        { k:"label", label:"標籤文字", ph:"去程" },
+        { k:"date", label:"日期文字", wide:true, ph:"2026/12/23（三）" },
+        { k:"fromCode", label:"出發機場代碼", ph:"TPE" }, { k:"fromCity", label:"出發地", ph:"桃園 T2" }, { k:"fromTime", label:"起飛時間", ph:"08:50" },
+        { k:"toCode", label:"抵達機場代碼", ph:"KIX" }, { k:"toCity", label:"目的地", ph:"關西 T1" }, { k:"toTime", label:"抵達時間", ph:"12:30" },
+        { k:"info", label:"其他資訊（航班號、座位、行李…）", type:"list", wide:true, compact:true, addLabel:"新增資訊", make: () => ({ k:"", v:"" }), fields: KV }
+      ]}
+  ]},
+  { title:"交通票卡", color:"#B9DAA5", desc:"租車、火車票、周遊券等", obj: t => t, fields: [
+    { k:"transport", type:"list", wide:true, collapse:true, addLabel:"新增交通卡", empty:"還沒有交通卡", confirmDel:true,
+      make: () => ({ color:"yellow", label:"", date:"", rows:[{ k:"", v:"" }], hint:"" }),
+      titleOf: c => `${c.label || "（未命名）"}　${c.date || ""}`,
+      fields: [
+        { k:"label", label:"名稱", ph:"例如：自駕租車" },
+        { k:"color", label:"顏色", type:"select", options: CARD_COLORS },
+        { k:"date", label:"日期文字", wide:true, ph:"12/27（日）– 12/30（三）" },
+        { k:"rows", label:"內容", type:"list", wide:true, compact:true, addLabel:"新增一列", make: () => ({ k:"", v:"" }), fields: KV },
+        { k:"hint", label:"小提醒", type:"textarea", wide:true }
+      ]}
+  ]},
+  { title:"住宿", color:"#A8D3E6", desc:"每日行程會依入住／退房日期自動顯示當晚住宿", obj: t => t, fields: [
+    { k:"hotels", type:"list", wide:true, collapse:true, addLabel:"新增住宿", empty:"還沒有住宿", confirmDel:true,
+      make: () => ({ name:"", area:"", icon:"city", in:"", out:"", bookingLabel:"Agoda", bookingNo:"", address:"" }),
+      titleOf: h => `${h.name || "（未命名住宿）"}　${fmtShort(h.in)}${h.out ? "–" + fmtShort(h.out) : ""}`,
+      fields: [
+        { k:"name", label:"飯店名稱", wide:true }, { k:"area", label:"區域", ph:"例如：墨爾本市區" },
+        { k:"icon", label:"小插圖", type:"select", options: HOTEL_ICON_NAMES },
+        { k:"in", label:"入住日期", type:"date" }, { k:"out", label:"退房日期", type:"date" },
+        { k:"bookingLabel", label:"訂房平台", ph:"Agoda、Booking…" }, { k:"bookingNo", label:"訂單編號" },
+        { k:"address", label:"地址（選填，地圖更準）", wide:true }
+      ]}
+  ]},
+  { title:"每日行程", color:"#F6D27A", obj: t => t, fields: [
+    { k:"days", type:"list", wide:true, collapse:true, addLabel:"新增一天", empty:"還沒有每日行程，可以按「依日期自動產生」", confirmDel:true,
+      make: arr => { const last = arr[arr.length - 1]; return { date: last && isDate(last.date) ? addDays(last.date, 1) : "", icon:"plane", title:"", area:"", badge:"", stayNote:"", items:[] }; },
+      titleOf: (d, i) => `Day ${i+1}　${fmtShort(d.date)}${d.date ? `（${weekOf(d.date)}）` : ""}　${d.title || ""}`,
+      extra: [{ label:"依出發／回程日期自動產生", run: (arr, t) => {
+        const { startDate: s, endDate: e } = t.meta;
+        if (!isDate(s) || !isDate(e) || e < s){ toast("請先在「基本資料」填好出發與回程日期", true); return false; }
+        if (dayDiff(s, e) > 90){ toast("天數超過 90 天，請確認日期", true); return false; }
+        const have = new Set(arr.map(d => d.date)); let added = 0;
+        for (let d = s; d <= e; d = addDays(d, 1)) if (!have.has(d)){ arr.push({ date:d, icon:"plane", title:"", area:"", badge:"", stayNote:"", items:[] }); added++; }
+        arr.sort((a, b) => (a.date || "9").localeCompare(b.date || "9"));
+        toast(added ? `新增了 ${added} 天` : "每天都已經有了"); return added > 0;
+      }}],
+      fields: DAY_FIELDS }
+  ]},
+  { title:"旅途待辦", color:"#B9DAA5", desc:"想吃、想買、想做的事", obj: t => t, fields: [groupList("todo")] },
+  { title:"出發前清單", color:"#A8D3E6", obj: t => t, fields: [groupList("prep")] },
+  { title:"行李清單", color:"#F2A497", obj: t => t, fields: [groupList("pack")] }
+];
+
+function newTripTemplate(){
+  const s = addDays(todayIn("Asia/Taipei"), 30), e = addDays(s, 4);
+  return {
+    meta: { title:"", startDate:s, endDate:e, tags:[], theme:"auto", tz:"Asia/Taipei", countdownAt:"", countdownLabel:"距離出發還有", endAt:"", packNote:"", footer:"一路順風，玩得開心！" },
+    flights: [], transport: [], hotels: [],
+    days: Array.from({ length: 5 }, (_, i) => ({ date: addDays(s, i), icon:"plane", title:"", area:"", badge:"", stayNote:"", items:[] })),
+    todo: [{ group:"想吃", items:[{ t:"", s:"" }] }],
+    prep: [{ group:"證件與手續", items:[{ t:"護照（效期 6 個月以上）", s:"" }, { t:"旅遊平安險", s:"" }] }, { group:"金錢與網路", items:[{ t:"換外幣", s:"" }, { t:"網卡／eSIM", s:"" }] }],
+    pack: [{ group:"衣物", items:[{ t:"換洗衣物", s:"" }] }, { group:"3C 用品", items:[{ t:"手機＋充電線", s:"" }, { t:"行動電源（隨身）", s:"" }, { t:"轉接頭", s:"" }] }, { group:"隨身包", items:[{ t:"護照", s:"" }, { t:"信用卡＋現金", s:"" }] }]
+  };
+}
+
+function el(tag, cls, text){ const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function miniBtn(label, title, cls = ""){ const b = el("button", "mini " + cls, label); b.type = "button"; b.title = title; b.setAttribute("aria-label", title); return b; }
+const openItems = new WeakSet();
+let markDirty = () => {};
+
+function buildFields(host, obj, fields, ctx){
+  const grid = el("div", "ed-grid"); host.append(grid);
+  for (const f of fields){
+    if (f.type === "list"){ const w = el("div", "ed-wide"); grid.append(w); buildList(w, obj, f, ctx); continue; }
+    const lab = el("label", "fld" + (f.wide ? " ed-wide" : "") + (f.type === "checkbox" ? " cb" : ""));
+    let input;
+    if (f.type === "checkbox"){
+      input = el("input"); input.type = "checkbox"; input.checked = !!obj[f.k];
+      input.addEventListener("change", () => { obj[f.k] = input.checked; markDirty(); });
+      lab.append(input, el("span", "fld-l", f.label)); grid.append(lab); continue;
+    }
+    lab.append(el("span", "fld-l", f.label));
+    if (f.type === "chips"){
+      if (!Array.isArray(obj[f.k])) obj[f.k] = [];
+      const wrap = el("div", "chips");
+      for (const [v, t] of Object.entries(f.options)){
+        const c = el("label", "chip"); const cb = el("input"); cb.type = "checkbox"; cb.checked = obj[f.k].includes(v);
+        const sp = el("span", TAGS[v] ? TAGS[v][0] : "", t);
+        cb.addEventListener("change", () => {
+          const set = new Set(obj[f.k]); cb.checked ? set.add(v) : set.delete(v);
+          obj[f.k] = Object.keys(f.options).filter(k => set.has(k)); markDirty();
+        });
+        c.append(cb, sp); wrap.append(c);
+      }
+      lab.append(wrap); grid.append(lab); continue;
+    }
+    if (f.type === "textarea"){ input = el("textarea", "inp"); input.rows = 2; input.value = obj[f.k] ?? ""; }
+    else if (f.type === "select"){
+      input = el("select", "inp");
+      const keys = Object.keys(f.options);
+      if (obj[f.k] && !keys.includes(obj[f.k])) input.append(new Option(obj[f.k], obj[f.k]));
+      for (const [v, t] of Object.entries(f.options)) input.append(new Option(t, v));
+      if (obj[f.k] == null || obj[f.k] === "") obj[f.k] = keys[0];
+      input.value = obj[f.k];
+    }
+    else if (f.type === "csv"){ input = el("input", "inp"); input.value = (obj[f.k] || []).join(", "); }
+    else { input = el("input", "inp"); input.type = f.type === "datetime" ? "datetime-local" : (f.type || "text"); input.value = obj[f.k] ?? ""; }
+    if (f.ph) input.placeholder = f.ph;
+    if (ctx.onBind) ctx.onBind(f.k, input, lab);
+    const handler = () => {
+      obj[f.k] = f.type === "csv" ? input.value.split(/[,，、]/).map(s => s.trim()).filter(Boolean) : input.value;
+      markDirty();
+      ctx.onChange?.(f.k, obj[f.k]);
+    };
+    input.addEventListener("input", handler);
+    input.addEventListener("change", handler);
+    lab.append(input); grid.append(lab);
+  }
+}
+
+function buildList(wrap, obj, f, ctx){
+  if (!Array.isArray(obj[f.k])) obj[f.k] = [];
+  const arr = obj[f.k];
+  const head = el("div", "list-head");
+  if (f.label) head.append(el("span", "fld-l", f.label));
+  const box = el("div", "list-box");
+  const add = el("button", "add-btn", "＋ " + f.addLabel); add.type = "button";
+  wrap.append(head, box);
+  const btnRow = el("div"); btnRow.style.cssText = "display:flex;flex-wrap:wrap;gap:8px"; btnRow.append(add);
+  (f.extra || []).forEach(x => {
+    const b = el("button", "add-btn", "✨ " + x.label); b.type = "button";
+    b.addEventListener("click", () => { if (x.run(arr, ctx.trip)){ markDirty(); render(); } });
+    btnRow.append(b);
+  });
+  wrap.append(btnRow);
+
+  function controls(i, item){
+    const c = el("div", "ctrls");
+    const up = miniBtn("↑", "往上移"), dn = miniBtn("↓", "往下移"), del = miniBtn("✕", "刪除", "del");
+    up.disabled = i === 0; dn.disabled = i === arr.length - 1;
+    const stop = fn => e => { e.preventDefault(); e.stopPropagation(); fn(); };
+    up.addEventListener("click", stop(() => { [arr[i-1], arr[i]] = [arr[i], arr[i-1]]; markDirty(); render(); }));
+    dn.addEventListener("click", stop(() => { [arr[i+1], arr[i]] = [arr[i], arr[i+1]]; markDirty(); render(); }));
+    del.addEventListener("click", stop(() => {
+      if (f.confirmDel && !confirm(`確定要刪除「${f.titleOf ? f.titleOf(item, i).trim() : "這一項"}」嗎？`)) return;
+      arr.splice(i, 1); markDirty(); render();
+    }));
+    c.append(up, dn, del); return c;
+  }
+  function render(){
+    box.innerHTML = "";
+    if (!arr.length && f.empty) box.append(el("p", "empty", f.empty));
+    arr.forEach((item, i) => {
+      if (f.compact){
+        const row = el("div", "li-row");
+        buildFields(row, item, f.fields, ctx); row.append(controls(i, item)); box.append(row); return;
+      }
+      const card = el(f.collapse ? "details" : "div", "li" + (f.sub ? " sub" : ""));
+      const head = el(f.collapse ? "summary" : "div", f.collapse ? "" : "li-head");
+      const title = el("span", "li-title", f.titleOf ? f.titleOf(item, i) : "");
+      head.append(title, controls(i, item));
+      const body = el("div", "li-body");
+      buildFields(body, item, f.fields, ctx);
+      body.addEventListener("input", () => { if (f.titleOf) title.textContent = f.titleOf(item, i); });
+      body.addEventListener("change", () => { if (f.titleOf) title.textContent = f.titleOf(item, i); });
+      card.append(head, body);
+      if (f.collapse){
+        card.open = openItems.has(item);
+        card.addEventListener("toggle", () => { card.open ? openItems.add(item) : openItems.delete(item); });
+      }
+      box.append(card);
+    });
+  }
+  add.addEventListener("click", () => {
+    const item = f.make(arr); arr.push(item); openItems.add(item); markDirty(); render();
+    const last = box.lastElementChild;
+    last?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "nearest" });
+    last?.querySelector("input:not([type=checkbox]),textarea")?.focus({ preventScroll: true });
+  });
+  render();
+}
+
+function normalize(t){
+  const m = t.meta;
+  m.title = (m.title || "").trim();
+  if (!m.title) return "請填寫行程名稱";
+  if (isDate(m.startDate) && isDate(m.endDate) && m.endDate < m.startDate) return "回程日期不能早於出發日期";
+  for (const h of t.hotels || []) if (isDate(h.in) && isDate(h.out) && h.out <= h.in) return `「${h.name || "住宿"}」的退房日期要晚於入住日期`;
+  const trimKV = rows => (rows || []).filter(r => (r.k || "").trim() || (r.v || "").trim());
+  (t.flights || []).forEach(f => f.info = trimKV(f.info));
+  (t.transport || []).forEach(c => c.rows = trimKV(c.rows));
+  (t.days || []).forEach(d => d.items = (d.items || []).filter(it => (it.title || "").trim() || (it.time || "").trim() || (it.note || "").trim()));
+  if ((t.days || []).every(d => isDate(d.date))) t.days.sort((a, b) => a.date.localeCompare(b.date));
+  for (const k of ["todo","prep","pack"]){
+    t[k] = (t[k] || []).map(g => ({ ...g, items: (g.items || []).filter(it => (it.t || "").trim()) })).filter(g => g.items.length || (g.group || "").trim());
+  }
+  return null;
+}
+
+async function editTrip(id, my){
+  setNav(`<button class="icon-btn" id="backBtn" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="nav-title">${id ? "編輯行程" : "新增行程"}</div>`);
+  const backTo = id ? `#/t/${encodeURIComponent(id)}` : "#/";
+  $("#backBtn").addEventListener("click", () => go(backTo));
+
+  let trip, rev = null;
+  if (id){
+    showState("載入行程中…");
+    try{ const t = await api.get(id); rev = t.rev; const { id: _i, rev: _r, updatedAt: _u, ...rest } = t; trip = rest; }
+    catch(e){
+      if (e.status === 401) throw e;
+      if (my === routeSeq) showState(e.status === 404 ? "找不到這個行程" : "目前無法載入（可能沒有網路），編輯需要連線", `<a href="#/">回到行程列表</a>`);
+      return;
+    }
+    if (my !== routeSeq) return;
+  } else trip = newTripTemplate();
+  trip.meta = trip.meta || {};
+  document.title = `${id ? "編輯" : "新增"}：${trip.meta.title || "行程"}`;
+  notifyParent(id ? "e" : "new", id, trip.meta.title || "");
+
+  app.innerHTML = "";
+  let themeEl, tzEl, themeLab, autoNote, tzTouched = !!id;
+  const syncThemeHint = (alsoUpdateTz = false) => {
+    if (!autoNote) return;
+    const hitId = resolveTheme(trip);
+    const city = CITY_MAP[hitId];
+    if (!trip.meta.theme || trip.meta.theme === "auto" || trip.meta.theme === "generic"){
+      autoNote.style.display = "block";
+      autoNote.textContent = city ? `✨ 自動配對：${city.name}（可直接套用，或在上方改成其他城市）` : "✨ 尚未偵測到城市名稱，目前會用通用旅行插圖";
+      if (alsoUpdateTz && !tzTouched && city && tzEl){
+        trip.meta.tz = city.tz; tzEl.value = city.tz;
+      }
+    } else {
+      autoNote.style.display = "none";
+    }
+  };
+
+  const ctx = {
+    trip,
+    onBind(k, input, lab){
+      if (k === "theme"){ themeEl = input; themeLab = lab; }
+      if (k === "tz") tzEl = input;
+    },
+    onChange(k){
+      if (k === "tz") tzTouched = true;
+      if (k === "theme" && CITY_MAP[trip.meta.theme] && !tzTouched && tzEl){
+        trip.meta.tz = CITY_MAP[trip.meta.theme].tz; tzEl.value = trip.meta.tz;
+      }
+      if (k === "title" || k === "theme" || k === "tags") syncThemeHint(k === "title");
+    }
+  };
+
+  let saving = false;
+  const dirtyLabel = el("span", "dirty", id ? "尚未修改" : "填好後記得儲存");
+  markDirty = () => { if (!dirty){ dirty = true; dirtyLabel.textContent = "● 有未儲存的修改"; } };
+
+  for (const sec of EDIT_SECTIONS){
+    const card = el("section", "card ed-sec");
+    const h = el("h2"); const dot = el("span", "dot"); dot.style.background = sec.color; h.append(dot, document.createTextNode(sec.title));
+    card.append(h);
+    if (sec.desc) card.append(el("p", "desc", sec.desc));
+    buildFields(card, sec.obj(trip), sec.fields, ctx);
+    app.append(card);
+  }
+  if (themeLab){
+    autoNote = el("div", "auto-note");
+    themeLab.append(autoNote);
+    syncThemeHint(false);
+  }
+
+  const bar = el("div", "savebar");
+  const left = el("div"); left.style.cssText = "display:flex;gap:8px;align-items:center;min-width:0";
+  const saveBtn = el("button", "pill-btn green", "💾 儲存"); saveBtn.type = "button";
+  const cancelBtn = el("button", "pill-btn paper", "取消"); cancelBtn.type = "button";
+  left.append(saveBtn, dirtyLabel);
+  const right = el("div"); right.style.cssText = "display:flex;gap:8px";
+  if (id){
+    const delBtn = el("button", "pill-btn coral", "刪除"); delBtn.type = "button";
+    delBtn.addEventListener("click", async () => {
+      if (saving) return;
+      if (!confirm(`確定要刪除「${trip.meta.title || "這個行程"}」嗎？\n刪除後無法復原，所有人都會看不到。`)) return;
+      saving = true; delBtn.disabled = saveBtn.disabled = true;
+      try{
+        await api.remove(id);
+        store.del(`cache:trip:${id}`); dirty = false; toast("已刪除行程");
+        if (my === routeSeq) go("#/");
+      }catch(e){ if (e.status !== 401) toast("刪除失敗，請檢查網路後再試", true); }
+      finally{ saving = false; delBtn.disabled = saveBtn.disabled = false; }
+    });
+    right.append(delBtn);
+  }
+  right.append(cancelBtn);
+  bar.append(left, right);
+  app.append(bar);
+  cancelBtn.addEventListener("click", () => go(backTo));
+
+  saveBtn.addEventListener("click", async () => {
+    if (saving) return;
+    const err = normalize(trip);
+    if (err){ toast(err, true); return; }
+    saving = true; saveBtn.disabled = true; saveBtn.textContent = "儲存中…";
+    try{
+      const res = id ? await api.update(id, rev, trip) : await api.create(trip);
+      rev = res.rev;
+      store.set(`cache:trip:${res.id}`, res);
+      dirty = false;
+      toast("已儲存 ✓");
+      if (my === routeSeq) go(`#/t/${encodeURIComponent(res.id)}`);
+    }catch(e){
+      if (e.status === 401) return;
+      if (e.status === 409) toast("其他人剛剛也改了這個行程。請先複製你的修改，重新整理後再編輯，避免蓋掉對方的內容。", true);
+      else if (e.status === 404) toast("這個行程已經被刪除了", true);
+      else toast(`儲存失敗（${e.message}），內容還在，請檢查網路後再按一次儲存`, true);
+    }finally{
+      saving = false; saveBtn.disabled = false; saveBtn.textContent = "💾 儲存";
+    }
+  });
+  onCleanup(() => { markDirty = () => {}; });
+}
+
+/* 啟動 */
+let booted = false;
+if (EMBEDDED){
+  showState("同步 Google Drive 行程中…");
+  window.addEventListener("message", e => {
+    if (e.origin !== window.location.origin || e.source !== window.parent) return;
+    const msg = e.data || {};
+    if (msg.type === "TRIP_INIT"){
+      scopeKey = msg.folderId || "";
+      if (!booted){ booted = true; route(); }
+      else route();
+    } else if (msg.type === "TRIP_REFRESH"){
+      if (booted) route();
+    } else if (msg.type === "TRIP_API_RES" && pendingReqs.has(msg.reqId)){
+      const p = pendingReqs.get(msg.reqId);
+      pendingReqs.delete(msg.reqId);
+      clearTimeout(p.timer);
+      if (msg.ok) p.resolve(msg.data);
+      else p.reject(Object.assign(new Error(msg.error || "API error"), { status: msg.status || 500, data: msg.data }));
+    }
+  });
+  window.parent.postMessage({ type: "TRIP_READY" }, window.location.origin);
+} else {
+  route();
+}
+</script>
+</body>
+</html>

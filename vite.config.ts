@@ -66,12 +66,17 @@ function localFsPlugin() {
 }
 
 export default defineConfig({
-  base: '/Noteboook/',
+  base: process.env.VITE_BASE_PATH || (process.env.NETLIFY ? '/' : '/Noteboook/'),
   plugins: [
     react(),
     localFsPlugin(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
+      },
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
       manifest: {
         name: 'Drive SyncApp',

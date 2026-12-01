@@ -218,7 +218,7 @@ function MainApp() {
         </nav>
 
         {/* App Content */}
-        <div className="app-content">
+        <div className={`app-content ${activeApp === 'travel' ? 'travel-mode' : ''}`}>
           {activeApp === 'notes' ? (
             <NotesApp key={activeFolderId} />
           ) : activeApp === 'accounting' ? (
