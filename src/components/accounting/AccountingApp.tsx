@@ -246,7 +246,7 @@ export default function AccountingApp() {
   const expenses = filteredActiveRecords.filter(r => r.type === 'expense');
   const incomes = filteredActiveRecords.filter(r => r.type === 'income');
   
-  const generalRecords = filteredActiveRecords.filter(r => !r.isFixed && !r.isCreditCard);
+  const generalRecords = filteredActiveRecords.filter(r => !r.isFixed);
   const fixedRecords = filteredActiveRecords.filter(r => r.isFixed);
   
   
@@ -298,7 +298,7 @@ export default function AccountingApp() {
           ${r.amount}
         </span>
         
-        {!r.isFixed && !r.isCreditCard && (
+        {!r.isFixed && (
           <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => setEditingRecord(r)}>
             <Edit2 size={16} color="var(--accent-primary)" />
           </button>
