@@ -164,7 +164,18 @@ export async function fetchRecentCreditCardEmails(token: string, nationalId: str
       else if (searchStr.includes('台北富邦') || searchStr.includes('富邦')) bank = '富邦';
       else if (searchStr.includes('台新')) bank = '台新';
       else if (searchStr.includes('玉山')) bank = '玉山';
+      else if (searchStr.includes('匯豐') || searchStr.includes('滙豐') || searchStr.includes('hsbc')) bank = '匯豐';
       else continue; // Skip unknown banks instead of polluting the list with '其他銀行'
+
+      if (
+        subject.includes('證券') ||
+        subject.includes('綜合對帳單') ||
+        subject.includes('勞工保險') ||
+        subject.includes('刷卡消費通知') ||
+        subject.includes('消費通知')
+      ) {
+        continue;
+      }
 
       const emailDate = dateHeader ? new Date(dateHeader.value) : new Date();
       let yearMonth = `${emailDate.getFullYear()}-${String(emailDate.getMonth() + 1).padStart(2, '0')}`;

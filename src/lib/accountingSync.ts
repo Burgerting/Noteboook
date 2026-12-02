@@ -236,6 +236,21 @@ export async function saveInstallments(token: string, folderId: string, installm
   }
 }
 
+export interface CreditCardMerchantSummary {
+  merchant: string;
+  count: number;
+  amount: number;
+}
+
+export interface CreditCardTransactionItem {
+  date: string;
+  merchant: string;
+  rawMerchant?: string;
+  amount: number;
+  currency?: string;
+  origAmount?: number;
+}
+
 export interface CreditCardRecord {
   id: string;
   yearMonth: string; // YYYY-MM
@@ -245,6 +260,8 @@ export interface CreditCardRecord {
   timestamp: number;
   owner?: string;
   isDeleted?: boolean;
+  summaryItems?: CreditCardMerchantSummary[];
+  transactions?: CreditCardTransactionItem[];
 }
 
 export async function syncCreditCards(

@@ -31,6 +31,11 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const normalizeDisplayName = (name: string): string => {
+  const trimmed = name.trim();
+  return trimmed === '陳奕廷' ? 'Enzo' : trimmed;
+};
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setTokenState] = useState<string | null>(null);
   const [userInfo, setUserInfoState] = useState<UserInfo | null>(null);
@@ -49,7 +54,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (savedToken) setTokenState(savedToken);
     if (savedUserInfo) {
       try {
-        setUserInfoState(JSON.parse(savedUserInfo));
+        const parsed = JSON.parse(savedUserInfo);
+        if (parsed && typeof parsed.name === 'string') {
+          const normalizedName = normalizeDisplayName(parsed.name);
+          const normalizedUser = { ...parsed, name: normalizedName };
+          setUserInfoState(normalizedUser);
+          if (normalizedName !== parsed.name) {
+            localStorage.setItem('google_user_info', JSON.stringify(normalizedUser));
+          }
+        } else {
+          setUserInfoState(parsed);
+        }
       } catch (e) {
         console.error('Failed to parse user info', e);
       }
@@ -76,7 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then(res => res.json())
       .then(data => {
         if (data && data.name && data.email) {
-          const user = { name: data.name, email: data.email };
+          const user = { name: normalizeDisplayName(data.name), email: data.email };
           setUserInfoState(user);
           localStorage.setItem('google_user_info', JSON.stringify(user));
         }

@@ -21,6 +21,14 @@ export default function CreditCardTab() {
   // Filter State
   const [filterBank, setFilterBank] = useState('all');
   const [filterMonth, setFilterMonth] = useState('all');
+  const [filterOwner, setFilterOwner] = useState('all');
+  const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
+
+  const normalizeOwnerName = (name?: string) => {
+    const trimmed = (name || '').trim();
+    if (!trimmed) return '';
+    return trimmed === '陳奕廷' ? 'Enzo' : trimmed;
+  };
   
   // Form State
   const [yearMonth, setYearMonth] = useState(() => {
@@ -155,9 +163,12 @@ export default function CreditCardTab() {
         return;
       }
       let updatedRecords = [...records];
+      const currentOwner = normalizeOwnerName(userInfo?.name);
       
       bills.forEach(b => {
-        const existingIndex = updatedRecords.findIndex(r => !r.isDeleted && r.bank === b.bank && r.yearMonth === b.yearMonth);
+        const existingIndex = updatedRecords.findIndex(
+          r => !r.isDeleted && r.bank === b.bank && r.yearMonth === b.yearMonth && normalizeOwnerName(r.owner) === currentOwner
+        );
         if (existingIndex >= 0) {
           // Update existing record
           updatedRecords[existingIndex] = {
@@ -165,7 +176,7 @@ export default function CreditCardTab() {
             amount: b.amount !== null ? b.amount : updatedRecords[existingIndex].amount,
             note: b.needsManualAmount ? '自動匯入，請手動確認金額' : '由 Gmail 自動更新',
             timestamp: Date.now(),
-            owner: updatedRecords[existingIndex].owner?.trim() ? updatedRecords[existingIndex].owner : (userInfo?.name || undefined)
+            owner: normalizeOwnerName(updatedRecords[existingIndex].owner) || currentOwner || undefined
           };
         } else {
           // Add new record
@@ -176,7 +187,7 @@ export default function CreditCardTab() {
             amount: b.amount || 0,
             note: b.needsManualAmount ? '自動匯入，請手動確認金額' : '由 Gmail 自動匯入',
             timestamp: Date.now(),
-            owner: userInfo?.name || undefined
+            owner: currentOwner || undefined
           });
         }
       });
@@ -255,10 +266,12 @@ export default function CreditCardTab() {
   
   const uniqueBanks = Array.from(new Set(activeRecords.map(r => r.bank))).sort();
   const uniqueMonths = Array.from(new Set(activeRecords.map(r => r.yearMonth))).sort((a, b) => b.localeCompare(a));
+  const uniqueOwners = Array.from(new Set(activeRecords.map(r => normalizeOwnerName(r.owner)).filter(Boolean))).sort();
 
   const filteredRecords = activeRecords.filter(r => {
     if (filterBank !== 'all' && r.bank !== filterBank) return false;
     if (filterMonth !== 'all' && r.yearMonth !== filterMonth) return false;
+    if (filterOwner !== 'all' && normalizeOwnerName(r.owner) !== filterOwner) return false;
     return true;
   });
 
@@ -334,7 +347,7 @@ export default function CreditCardTab() {
               type="text" 
               list="bank-options" 
               className="input-field" 
-              placeholder="例如：中信, 國泰, 富邦, 永豐" 
+              placeholder="例如：中信, 國泰, 富邦, 永豐, 匯豐" 
               value={bank} 
               onChange={e => setBank(e.target.value)} 
               required 
@@ -344,6 +357,7 @@ export default function CreditCardTab() {
               <option value="國泰" />
               <option value="富邦" />
               <option value="永豐" />
+              <option value="匯豐" />
             </datalist>
           </div>
 
@@ -382,7 +396,7 @@ export default function CreditCardTab() {
       <div style={{ flex: '2 1 400px', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         
         {/* Filters */}
-        <div className="glass-panel" style={{ padding: '1rem 1.5rem', display: 'flex', gap: '1rem', alignItems: 'center' }}>
+        <div className="glass-panel" style={{ padding: '1rem 1.5rem', display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 'bold', marginRight: '0.5rem' }}>篩選條件:</span>
           <select 
             className="input-field" 
@@ -407,6 +421,20 @@ export default function CreditCardTab() {
               <option key={m} value={m}>{m}</option>
             ))}
           </select>
+
+          {uniqueOwners.length > 0 && (
+            <select 
+              className="input-field" 
+              style={{ padding: '0.5rem', width: '140px' }}
+              value={filterOwner}
+              onChange={(e) => setFilterOwner(e.target.value)}
+            >
+              <option value="all">所有持卡人</option>
+              {uniqueOwners.map(o => (
+                <option key={o} value={o}>{o}</option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="glass-panel" style={{ padding: '1.5rem', flex: 1, minHeight: '400px', overflowY: 'auto' }}>
@@ -444,57 +472,129 @@ export default function CreditCardTab() {
                           </div>
                           
                           <div style={{ padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                            {monthRecords.map(r => (
-                              <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0.75rem', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: '0.5rem' }}>
-                                <div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                    <CreditCard size={14} color="var(--text-secondary)"/>
-                                    <input 
-                                      type="text"
-                                      value={r.bank}
-                                      onChange={(e) => handleEditRecord(r.id, 'bank', e.target.value)}
-                                      onBlur={handleSaveSync}
-                                      style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'white', padding: '2px 4px', borderRadius: '4px', fontSize: '1rem', fontWeight: 'bold', width: '100px' }}
-                                    />
-                                    {r.owner && (
-                                      <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: '12px', color: 'var(--accent-primary)', marginLeft: '4px' }}>
-                                        {r.owner}
-                                      </span>
+                            {monthRecords.map(r => {
+                              const displayOwner = normalizeOwnerName(r.owner);
+                              const hasBreakdown = Boolean((r.summaryItems && r.summaryItems.length > 0) || (r.transactions && r.transactions.length > 0));
+                              const isExpanded = !!expandedDetails[r.id];
+
+                              return (
+                              <div key={r.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.5rem 0.75rem', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: '0.5rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                      <CreditCard size={14} color="var(--text-secondary)"/>
+                                      <input 
+                                        type="text"
+                                        value={r.bank}
+                                        onChange={(e) => handleEditRecord(r.id, 'bank', e.target.value)}
+                                        onBlur={handleSaveSync}
+                                        style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'white', padding: '2px 4px', borderRadius: '4px', fontSize: '1rem', fontWeight: 'bold', width: '100px' }}
+                                      />
+                                      {displayOwner && (
+                                        <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: '12px', color: 'var(--accent-primary)', marginLeft: '4px' }}>
+                                          {displayOwner}
+                                        </span>
+                                      )}
+                                      {hasBreakdown && (
+                                        <button
+                                          type="button"
+                                          className="btn btn-ghost"
+                                          onClick={() => setExpandedDetails(prev => ({ ...prev, [r.id]: !prev[r.id] }))}
+                                          style={{ padding: '2px 8px', fontSize: '0.75rem', color: 'var(--accent-primary)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                        >
+                                          {isExpanded ? '收合細項' : `查看消費細項 (${r.transactions?.length || r.summaryItems?.length || 0}筆)`}
+                                          {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                                        </button>
+                                      )}
+                                    </div>
+                                    {r.note && (
+                                      <div style={{ fontSize: '0.85rem', color: r.note.includes('請手動') ? 'var(--danger)' : 'var(--text-secondary)', marginTop: '0.25rem', lineHeight: 1.45, wordBreak: 'break-word' }}>
+                                        {r.note}
+                                      </div>
                                     )}
                                   </div>
-                                  {r.note && (
-                                    <div style={{ fontSize: '0.85rem', color: r.note.includes('請手動') ? 'var(--danger)' : 'var(--text-secondary)', marginTop: '0.25rem' }}>
-                                      {r.note}
-                                    </div>
-                                  )}
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}>
+                                    <span style={{ fontWeight: 'bold', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '2px' }}>
+                                      $
+                                      <input 
+                                        type="text"
+                                        inputMode="numeric"
+                                        value={r.amount !== 0 && !r.amount ? '' : r.amount.toLocaleString()}
+                                        onChange={(e) => {
+                                          const val = e.target.value.replace(/,/g, '');
+                                          if (val === '-' || !isNaN(Number(val))) {
+                                            handleEditRecord(r.id, 'amount', val === '-' ? '-' : Number(val));
+                                          }
+                                        }}
+                                        onBlur={() => {
+                                          if (r.amount === '-' as any) handleEditRecord(r.id, 'amount', 0);
+                                          handleSaveSync();
+                                        }}
+                                        placeholder="0"
+                                        style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'white', padding: '2px 4px', borderRadius: '4px', textAlign: 'right', fontSize: '1rem', fontWeight: 'bold', width: '90px' }}
+                                      />
+                                    </span>
+                                    <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)}>
+                                      <Trash2 size={16} color="var(--danger)" />
+                                    </button>
+                                  </div>
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                                  <span style={{ fontWeight: 'bold', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                    $
-                                    <input 
-                                      type="text"
-                                      inputMode="numeric"
-                                      value={r.amount !== 0 && !r.amount ? '' : r.amount.toLocaleString()}
-                                      onChange={(e) => {
-                                        const val = e.target.value.replace(/,/g, '');
-                                        if (val === '-' || !isNaN(Number(val))) {
-                                          handleEditRecord(r.id, 'amount', val === '-' ? '-' : Number(val));
-                                        }
-                                      }}
-                                      onBlur={() => {
-                                        if (r.amount === '-' as any) handleEditRecord(r.id, 'amount', 0);
-                                        handleSaveSync();
-                                      }}
-                                      placeholder="0"
-                                      style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'white', padding: '2px 4px', borderRadius: '4px', textAlign: 'right', fontSize: '1rem', fontWeight: 'bold', width: '90px' }}
-                                    />
-                                  </span>
-                                  <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)}>
-                                    <Trash2 size={16} color="var(--danger)" />
-                                  </button>
-                                </div>
+
+                                {hasBreakdown && isExpanded && (
+                                  <div style={{ marginTop: '0.25rem', padding: '0.75rem', backgroundColor: 'rgba(0,0,0,0.22)', borderRadius: '0.5rem', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                    {r.summaryItems && r.summaryItems.length > 0 && (
+                                      <div>
+                                        <div style={{ fontSize: '0.78rem', fontWeight: 'bold', color: 'var(--accent-primary)', marginBottom: '0.4rem' }}>
+                                          商家消費匯總
+                                        </div>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                                          {r.summaryItems.map((s, sIdx) => (
+                                            <span
+                                              key={`${s.merchant}-${sIdx}`}
+                                              style={{ fontSize: '0.78rem', backgroundColor: 'rgba(255,255,255,0.07)', padding: '3px 8px', borderRadius: '6px', color: 'var(--text-primary)' }}
+                                            >
+                                              {s.merchant}{s.count > 1 ? ` (${s.count}筆)` : ''}: ${s.amount.toLocaleString()}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {r.transactions && r.transactions.length > 0 && (
+                                      <div>
+                                        <div style={{ fontSize: '0.78rem', fontWeight: 'bold', color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                                          逐筆刷卡明細
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', maxHeight: '260px', overflowY: 'auto' }}>
+                                          {r.transactions.map((tx, tIdx) => (
+                                            <div
+                                              key={`${tx.date}-${tx.merchant}-${tIdx}`}
+                                              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', padding: '2px 4px', borderBottom: '1px dashed rgba(255,255,255,0.06)' }}
+                                            >
+                                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
+                                                <span style={{ color: 'var(--text-secondary)', fontFamily: 'monospace', flexShrink: 0 }}>{tx.date}</span>
+                                                <span style={{ color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={tx.rawMerchant || tx.merchant}>
+                                                  {tx.merchant}
+                                                </span>
+                                              </div>
+                                              <div style={{ color: 'var(--text-primary)', fontWeight: 500, flexShrink: 0, marginLeft: '0.5rem' }}>
+                                                ${tx.amount.toLocaleString()}
+                                                {tx.currency && tx.currency !== 'TWD' && tx.origAmount !== undefined && (
+                                                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.72rem', marginLeft: '4px' }}>
+                                                    ({tx.currency} {tx.origAmount})
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         </div>
                       );
