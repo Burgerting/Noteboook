@@ -578,7 +578,7 @@ export default function AccountingApp() {
             <div style={{ color: '#ef4444', fontSize: '1.5rem', fontWeight: 'bold' }}>${totalIncome}</div>
           </div>
           <div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>總支出</div>
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>明細總支出</div>
             <div style={{ color: '#10b981', fontSize: '1.5rem', fontWeight: 'bold' }}>${totalExpense}</div>
           </div>
           <div>
