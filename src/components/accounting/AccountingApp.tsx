@@ -55,6 +55,16 @@ export default function AccountingApp() {
   
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'general'|'credit_card'>('general');
+  const [expandedRecordIds, setExpandedRecordIds] = useState<Set<string>>(() => new Set());
+
+  const toggleRecordExpand = (id: string) => {
+    setExpandedRecordIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const loadData = async () => {
     if (!token || !folderId) return;
@@ -78,8 +88,13 @@ export default function AccountingApp() {
 
   useEffect(() => {
     setRecords([]);
+    setExpandedRecordIds(new Set());
     loadData();
   }, [folderId]);
+
+  useEffect(() => {
+    setExpandedRecordIds(new Set());
+  }, [activeTab]);
 
   const handleMonthChange = (newMonth: string) => {
     setCurrentMonth(newMonth);
@@ -233,6 +248,11 @@ export default function AccountingApp() {
 
   const activeRecords = [...records.filter(r => !r.isDeleted), ...dynamicFixedRecords];
   
+  const getRecordSearchableText = (r: AccountingRecord) => {
+    const detailsText = Array.isArray(r.details) ? r.details.join(' ') : '';
+    return `${r.note || ''} ${detailsText}`;
+  };
+
   // Apply Search & Date Filter
   const filteredActiveRecords = activeRecords.filter(r => {
     if (startDate && r.date < startDate) return false;
@@ -240,7 +260,7 @@ export default function AccountingApp() {
     
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
-    return r.category.toLowerCase().includes(q) || (r.note && r.note.toLowerCase().includes(q));
+    return r.category.toLowerCase().includes(q) || getRecordSearchableText(r).toLowerCase().includes(q);
   });
 
   const expenses = filteredActiveRecords.filter(r => r.type === 'expense');
@@ -256,7 +276,7 @@ export default function AccountingApp() {
     if (enabledOptions.length === 0) return true; // If no options are checked, show all
     return enabledOptions.some(opt => {
       if (opt.matchType === 'category') return r.category === opt.keyword;
-      if (opt.matchType === 'note') return r.note && r.note.includes(opt.keyword);
+      if (opt.matchType === 'note') return getRecordSearchableText(r).includes(opt.keyword);
       return false;
     });
   };
@@ -278,37 +298,106 @@ export default function AccountingApp() {
     return b.amount - a.amount;
   });
   
-  const renderRecordItem = (r: AccountingRecord) => (
-    <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.75rem', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '0.5rem' }}>
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          {r.type === 'income' ? <TrendingUp size={16} color="#ef4444"/> : <TrendingDown size={16} color="#10b981"/>}
-          <strong>{r.category}</strong>
-          <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{r.date}</span>
-        </div>
-        {(r.note || r.creator) && (
-          <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-            {r.note}
-            {r.creator && <span style={{ marginLeft: '8px', color: 'var(--accent-primary)', fontSize: '0.75rem', border: '1px solid var(--accent-primary)', padding: '0 4px', borderRadius: '4px' }}>@{r.creator}</span>}
+  const renderRecordItem = (r: AccountingRecord) => {
+    const details = Array.isArray(r.details) ? r.details.filter(Boolean) : [];
+    const noteStr = r.note || '';
+    const isCollapsible = details.length > 0 || noteStr.includes('\n') || noteStr.length > 26;
+    const isExpanded = expandedRecordIds.has(r.id);
+
+    return (
+      <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', padding: '0.75rem', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '0.5rem' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {r.type === 'income' ? <TrendingUp size={16} color="#ef4444"/> : <TrendingDown size={16} color="#10b981"/>}
+            <strong>{r.category}</strong>
+            <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{r.date}</span>
           </div>
-        )}
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-        <span style={{ fontWeight: 'bold', color: r.type === 'income' ? '#ef4444' : '#10b981' }}>
-          ${r.amount}
-        </span>
-        
-        {!r.isFixed && (
-          <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => setEditingRecord(r)}>
-            <Edit2 size={16} color="var(--accent-primary)" />
+          {(noteStr || r.creator || details.length > 0) && (
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+              <div style={{ display: 'flex', alignItems: isExpanded ? 'flex-start' : 'center', gap: '0.4rem', minWidth: 0, flexWrap: isExpanded ? 'wrap' : 'nowrap' }}>
+                {noteStr && (
+                  <span
+                    onClick={isCollapsible ? () => toggleRecordExpand(r.id) : undefined}
+                    title={!isExpanded && isCollapsible ? noteStr : undefined}
+                    style={{
+                      flex: '0 1 auto',
+                      minWidth: 0,
+                      cursor: isCollapsible ? 'pointer' : 'default',
+                      ...(isExpanded
+                        ? { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.45 }
+                        : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+                    }}
+                  >
+                    {noteStr}
+                  </span>
+                )}
+                {r.creator && (
+                  <span style={{ flexShrink: 0, color: 'var(--accent-primary)', fontSize: '0.75rem', border: '1px solid var(--accent-primary)', padding: '0 4px', borderRadius: '4px' }}>
+                    @{r.creator}
+                  </span>
+                )}
+                {isCollapsible && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => toggleRecordExpand(r.id)}
+                    style={{
+                      flexShrink: 0,
+                      padding: '1px 6px',
+                      fontSize: '0.72rem',
+                      color: 'var(--accent-primary)',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      borderRadius: '10px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '2px',
+                    }}
+                  >
+                    {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    {isExpanded ? '收合' : (details.length > 0 ? `明細(${details.length})` : '展開')}
+                  </button>
+                )}
+              </div>
+              {isExpanded && details.length > 0 && (
+                <div style={{
+                  marginTop: '0.45rem',
+                  padding: '0.45rem 0.65rem',
+                  backgroundColor: 'rgba(255,255,255,0.03)',
+                  borderLeft: '2px solid rgba(255,255,255,0.16)',
+                  borderRadius: '0 6px 6px 0',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.2rem',
+                  fontSize: '0.78rem',
+                  lineHeight: 1.45,
+                  color: 'var(--text-primary)',
+                  wordBreak: 'break-word',
+                }}>
+                  {details.map((line, idx) => (
+                    <div key={idx}>{line}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}>
+          <span style={{ fontWeight: 'bold', color: r.type === 'income' ? '#ef4444' : '#10b981' }}>
+            ${r.amount}
+          </span>
+          
+          {!r.isFixed && (
+            <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => setEditingRecord(r)}>
+              <Edit2 size={16} color="var(--accent-primary)" />
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)}>
+            <Trash2 size={16} color="var(--danger)" />
           </button>
-        )}
-        <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)}>
-          <Trash2 size={16} color="var(--danger)" />
-        </button>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
   
   const totalExpense = expenses.reduce((sum, r) => sum + r.amount, 0);
   const totalIncome = incomes.reduce((sum, r) => sum + r.amount, 0);
@@ -334,7 +423,7 @@ export default function AccountingApp() {
       if (!opt.enabled) return;
       let matched = false;
       if (opt.matchType === 'category' && r.category === opt.keyword) matched = true;
-      if (opt.matchType === 'note' && r.note && r.note.includes(opt.keyword)) matched = true;
+      if (opt.matchType === 'note' && getRecordSearchableText(r).includes(opt.keyword)) matched = true;
       
       if (matched) {
         if (monthMap[ym][opt.keyword] === undefined) monthMap[ym][opt.keyword] = 0;

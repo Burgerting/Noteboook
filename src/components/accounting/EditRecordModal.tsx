@@ -14,6 +14,7 @@ export default function EditRecordModal({ isOpen, onClose, record, onSave }: Edi
   const [amount, setAmount] = useState(record.amount.toString());
   const [category, setCategory] = useState(record.category);
   const [note, setNote] = useState(record.note);
+  const [detailsText, setDetailsText] = useState((record.details || []).join('\n'));
 
   useEffect(() => {
     if (isOpen) {
@@ -21,6 +22,7 @@ export default function EditRecordModal({ isOpen, onClose, record, onSave }: Edi
       setAmount(record.amount.toString());
       setCategory(record.category);
       setNote(record.note);
+      setDetailsText((record.details || []).join('\n'));
     }
   }, [isOpen, record]);
 
@@ -28,12 +30,17 @@ export default function EditRecordModal({ isOpen, onClose, record, onSave }: Edi
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedDetails = detailsText
+      .split('\n')
+      .map(s => s.trim())
+      .filter(Boolean);
     const updated: AccountingRecord = {
       ...record,
       date,
       amount: parseInt(amount, 10),
       category,
       note,
+      details: parsedDetails.length > 0 ? parsedDetails : undefined,
     };
     onSave(updated);
   };
@@ -78,7 +85,12 @@ export default function EditRecordModal({ isOpen, onClose, record, onSave }: Edi
 
           <div>
             <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>備註</label>
-            <input type="text" className="input-field" value={note} onChange={e => setNote(e.target.value)} />
+            <textarea rows={2} className="input-field" value={note} onChange={e => setNote(e.target.value)} style={{ resize: 'vertical' }} />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>明細（選填，每行一項）</label>
+            <textarea rows={3} className="input-field" placeholder="輸入細項，每行一項..." value={detailsText} onChange={e => setDetailsText(e.target.value)} style={{ resize: 'vertical', fontSize: '0.85rem' }} />
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>

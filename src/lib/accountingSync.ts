@@ -7,6 +7,7 @@ export interface AccountingRecord {
   amount: number;
   category: string;
   note: string;
+  details?: string[];
   timestamp: number; // For merging resolution
   isFixed?: boolean;
   isCreditCard?: boolean;
