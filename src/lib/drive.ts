@@ -6,7 +6,7 @@ export const DRIVE_PATHS = {
   ACCOUNTING_MONTHLY: ['記帳本', '每月收支'],
   ACCOUNTING_CARDS: ['記帳本', '信用卡'],
   ACCOUNTING_SETTINGS: ['記帳本', '固定支出與設定'],
-  ACCOUNTING_QUICK_TEXT: ['記帳本', '快速記帳'],
+  ACCOUNTING_QUICK_TEXT: [] as readonly string[],
   TRAVEL_TRIPS: ['旅遊', '行程資料'],
   TRAVEL_TEMPLATES: ['旅遊', '清單範本'],
   FOOD_LISTS: ['吃甚麼', '餐廳清單'],

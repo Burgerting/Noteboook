@@ -687,20 +687,20 @@ export default function AccountingApp() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               {isQuickTextExpanded ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
               <FileText size={18} color="var(--accent-primary)" />
-              <h3 style={{ margin: 0, fontSize: '1rem' }}>文字快速記帳（記帳本/快速記帳/快速記帳.txt）</h3>
+              <h3 style={{ margin: 0, fontSize: '1rem' }}>文字快速記帳（快速記帳.txt）</h3>
             </div>
           </div>
           {isQuickTextExpanded && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                日期寫一次即可（例：<code>2026/12/7 肯德基 50元, 模型 100元, 尿布 200元</code>，或日期行下逐行輸入品項＋金額；可用 <code>@Lily</code> 標記成員）。NAS 每日同步時會自動分類入帳並防重複。
+                日期寫一次即可（例：<code>2026/12/7 @Lily 肯德基 50元, 尿布 200元 @Enzo 模型 100元</code>），或分段寫 <code>@Lily</code> 區塊接 <code>@Enzo</code> 區塊，系統會自動依區段分人與分類。
               </div>
               <textarea
                 rows={6}
                 className="input-field"
                 value={quickText}
                 onChange={e => setQuickText(e.target.value)}
-                placeholder={'2026/12/7 肯德基 50元, 模型 100元, 尿布 200元\n2026/12/8\n早餐 65元\n加油 110元'}
+                placeholder={'2026/12/7 @Lily 肯德基 50元, 尿布 200元 @Enzo 模型 100元\n2026/12/8\n@Lily\n早餐 65元\n@Enzo\n加油 110元'}
                 style={{ fontFamily: 'monospace', fontSize: '0.88rem', lineHeight: 1.5, resize: 'vertical' }}
               />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
