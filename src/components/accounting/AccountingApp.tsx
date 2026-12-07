@@ -832,28 +832,38 @@ export default function AccountingApp() {
         </div>
 
         {/* Date Range Filter */}
-        <div className="glass-panel accounting-date-range" style={{ padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 'bold' }}>統計區間：</span>
-          <input 
-            type="date" 
-            className="input-field" 
-            aria-label="統計開始日期"
-            value={startDate} 
-            onChange={(e) => handleDateRangeChange(e.target.value, endDate)} 
-            style={{ width: '130px', padding: '0.4rem' }} 
-          />
-          <span>至</span>
-          <input 
-            type="date" 
-            className="input-field" 
-            aria-label="統計結束日期"
-            value={endDate} 
-            onChange={(e) => handleDateRangeChange(startDate, e.target.value)} 
-            style={{ width: '130px', padding: '0.4rem' }} 
-          />
-          <button 
-            type="button" 
-            className={`btn ${!startDate && !endDate ? 'btn-primary' : 'btn-ghost'}`}
+        <div className="glass-panel accounting-date-range">
+          <div className="accounting-date-range-header">
+            <span style={{ fontWeight: 'bold' }}>統計區間</span>
+            <button
+              type="button"
+              className={`btn ${!startDate && !endDate ? 'btn-primary' : 'btn-ghost'} accounting-date-range-all-mobile`}
+              style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
+              onClick={() => handleMonthChange('')}
+            >
+              全部區間
+            </button>
+          </div>
+          <div className="accounting-date-range-inputs">
+            <input
+              type="date"
+              className="input-field accounting-date-input"
+              aria-label="統計開始日期"
+              value={startDate}
+              onChange={(e) => handleDateRangeChange(e.target.value, endDate)}
+            />
+            <span className="accounting-date-sep">至</span>
+            <input
+              type="date"
+              className="input-field accounting-date-input"
+              aria-label="統計結束日期"
+              value={endDate}
+              onChange={(e) => handleDateRangeChange(startDate, e.target.value)}
+            />
+          </div>
+          <button
+            type="button"
+            className={`btn ${!startDate && !endDate ? 'btn-primary' : 'btn-ghost'} accounting-date-range-all-desktop`}
             style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
             onClick={() => handleMonthChange('')}
           >
