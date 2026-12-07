@@ -24,7 +24,20 @@ export async function getNotesList(token: string, folderId: string): Promise<Not
     token,
     folderId,
     DRIVE_PATHS.NOTES,
-    f => !f.name.endsWith('.json') && !f.name.endsWith('.txt')
+    f => {
+      const lowerName = f.name.toLowerCase();
+      return (
+        f.mimeType !== 'application/vnd.android.package-archive' &&
+        !lowerName.endsWith('.json') &&
+        !lowerName.endsWith('.txt') &&
+        !lowerName.endsWith('.apk') &&
+        !lowerName.endsWith('.zip') &&
+        !lowerName.endsWith('.pdf') &&
+        !lowerName.endsWith('.png') &&
+        !lowerName.endsWith('.jpg') &&
+        !lowerName.endsWith('.jpeg')
+      );
+    }
   );
 
   return noteFiles.map(f => ({

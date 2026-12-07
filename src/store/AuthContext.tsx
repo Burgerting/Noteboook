@@ -2,6 +2,15 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import type { ReactNode } from 'react';
 import { googleLogout } from '@react-oauth/google';
 import { setDriveTokenRefresher, clearDriveFolderCache } from '../lib/drive';
+import {
+  clearStoredOAuthState,
+  getPendingNativeOAuth,
+  getStoredOAuthState,
+  isAndroidNativeApp,
+  onNativeOAuthCallback,
+  openAndroidOAuthBrowser,
+  type NativeOAuthCallbackPayload,
+} from '../lib/nativeAuth';
 
 export const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
@@ -170,8 +179,90 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, [setToken]);
 
-  const refreshTokenSilently = useCallback(() => requestAccessToken(''), [requestAccessToken]);
-  const reauthenticate = useCallback(() => requestAccessToken('select_account'), [requestAccessToken]);
+  const refreshTokenSilently = useCallback(() => {
+    if (isAndroidNativeApp()) {
+      setSessionExpired(true);
+      return Promise.resolve(null);
+    }
+    return requestAccessToken('');
+  }, [requestAccessToken]);
+
+  const pendingNativeAuthResolversRef = useRef<Array<(token: string | null) => void>>([]);
+
+  useEffect(() => {
+    if (!isAndroidNativeApp()) return;
+
+    const resolvePendingResolvers = (val: string | null) => {
+      const resolvers = pendingNativeAuthResolversRef.current.splice(0);
+      resolvers.forEach(resolve => resolve(val));
+    };
+
+    const handlePayload = (payload: NativeOAuthCallbackPayload | null) => {
+      if (!payload || (!payload.accessToken && !payload.error)) return;
+      const expectedState = getStoredOAuthState();
+      if (!expectedState || payload.state !== expectedState) {
+        return;
+      }
+      clearStoredOAuthState();
+
+      if (payload.accessToken) {
+        const expSec = Number(payload.expiresIn) || 3600;
+        setToken(payload.accessToken, expSec);
+        resolvePendingResolvers(payload.accessToken);
+      } else {
+        resolvePendingResolvers(null);
+      }
+    };
+
+    getPendingNativeOAuth().then(handlePayload);
+    let unlisten: (() => void) | null = null;
+    onNativeOAuthCallback(handlePayload).then(fn => {
+      unlisten = fn;
+    });
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        getPendingNativeOAuth().then(handlePayload);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      if (unlisten) unlisten();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [setToken]);
+
+  const reauthenticate = useCallback(() => {
+    if (!isAndroidNativeApp()) {
+      return requestAccessToken('select_account');
+    }
+    return new Promise<string | null>((resolve) => {
+      let settled = false;
+      const finish = (val: string | null) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timerId);
+        resolve(val);
+      };
+      const timerId = window.setTimeout(() => {
+        pendingNativeAuthResolversRef.current = pendingNativeAuthResolversRef.current.filter(
+          fn => fn !== finish
+        );
+        finish(null);
+      }, 3 * 60 * 1000);
+
+      pendingNativeAuthResolversRef.current.push(finish);
+      const hint = userInfoRef.current?.email || localStorage.getItem('google_login_hint') || undefined;
+      openAndroidOAuthBrowser({ hint, prompt: 'select_account' }).catch((err) => {
+        console.error('Failed to open Android OAuth browser', err);
+        pendingNativeAuthResolversRef.current = pendingNativeAuthResolversRef.current.filter(
+          fn => fn !== finish
+        );
+        finish(null);
+      });
+    });
+  }, [requestAccessToken]);
 
   // Register synchronously during render so child useEffects (e.g. AccountingApp mount) already have a live refresher
   const refreshFnRef = useRef(refreshTokenSilently);

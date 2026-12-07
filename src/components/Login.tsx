@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import { useGoogleLogin } from '@react-oauth/google';
 import { useAuth, GOOGLE_OAUTH_SCOPES } from '../store/AuthContext';
+import { isAndroidNativeApp, openAndroidOAuthBrowser } from '../lib/nativeAuth';
 import { LogIn } from 'lucide-react';
 
 export default function Login() {
   const { setToken } = useAuth();
+  const [androidNotice, setAndroidNotice] = useState<string | null>(null);
+  const isAndroidApp = isAndroidNativeApp();
 
   const login = useGoogleLogin({
     onSuccess: (codeResponse) => {
@@ -13,15 +17,37 @@ export default function Login() {
     scope: GOOGLE_OAUTH_SCOPES,
   });
 
+  const handleLoginClick = () => {
+    if (!isAndroidApp) {
+      login();
+      return;
+    }
+    const hint = localStorage.getItem('google_login_hint') || undefined;
+    openAndroidOAuthBrowser({ hint })
+      .then(() => {
+        setAndroidNotice('已在系統瀏覽器開啟 Google 登入頁，完成授權後將自動返回 SyncApp；若未跳轉可再點擊按鈕重試');
+      })
+      .catch((err) => {
+        console.error('Failed to launch Android OAuth browser:', err);
+        setAndroidNotice('無法開啟系統瀏覽器，請確認手機已安裝 Chrome 或預設瀏覽器後再試。');
+      });
+  };
+
   return (
     <div className="glass-panel" style={{ padding: '3rem', textAlign: 'center', maxWidth: '400px', margin: '0 auto', marginTop: '10vh' }}>
       <h1 style={{ marginBottom: '1rem' }}>雲端同步應用程式</h1>
       <p style={{ marginBottom: '2rem' }}>登入您的 Google 帳戶，安全地同步您的記事與記帳資料。</p>
       
-      <button className="btn btn-primary" onClick={() => login()} style={{ width: '100%', padding: '0.75rem' }}>
+      <button className="btn btn-primary" onClick={handleLoginClick} style={{ width: '100%', padding: '0.75rem' }}>
         <LogIn size={20} />
         使用 Google 帳號登入
       </button>
+
+      {androidNotice && (
+        <p style={{ marginTop: '1rem', fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          {androidNotice}
+        </p>
+      )}
       
       <button className="btn btn-ghost" onClick={() => setToken('mock-token')} style={{ width: '100%', padding: '0.75rem', marginTop: '1rem' }}>
         本地測試模式 (免登入)

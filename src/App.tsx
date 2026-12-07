@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './store/AuthContext';
 import Login from './components/Login';
+import AndroidOAuthBridge from './components/AndroidOAuthBridge';
 import NotesApp from './components/notes/NotesApp';
 import AccountingApp from './components/accounting/AccountingApp';
 import TravelApp from './components/travel/TravelApp';
@@ -295,6 +296,10 @@ function MainApp() {
 
 function App() {
   const { token } = useAuth();
+  const isAndroidOAuthBridge = new URLSearchParams(window.location.search).get('android_oauth') === '1';
+  if (isAndroidOAuthBridge) {
+    return <AndroidOAuthBridge />;
+  }
   return token ? <MainApp /> : <Login />;
 }
 
