@@ -4,18 +4,18 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#8C000000"
-    android:padding="16dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:id="@+id/qa_overlay_card"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
+        android:layout_gravity="bottom"
         android:background="@drawable/floating_editor_bg"
         android:clickable="true"
         android:focusable="true"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="14dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -61,7 +61,7 @@
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="8dp"
             android:scrollbars="none">
 
             <LinearLayout
@@ -134,14 +134,15 @@
             android:id="@+id/qa_edit_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="8dp"
             android:background="#1E293B"
             android:gravity="top|start"
             android:hint="2026/12/8 @Enzo 早餐 65元, 咖啡 55元"
             android:inputType="textMultiLine|textCapSentences"
             android:lineSpacingExtra="3dp"
-            android:maxLines="10"
-            android:minLines="5"
+            android:maxLines="12"
+            android:minLines="4"
+            android:overScrollMode="always"
             android:padding="12dp"
             android:scrollbars="vertical"
             android:textColor="#F8FAFC"
@@ -153,14 +154,14 @@
             android:id="@+id/qa_edit_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:textColor="#94A3B8"
             android:textSize="11sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="8dp"
             android:gravity="end"
             android:orientation="horizontal">
 

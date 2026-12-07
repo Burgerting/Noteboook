@@ -13,6 +13,9 @@ import android.widget.ImageButton;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.eating.syncapp.R;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -43,6 +46,22 @@ public class QuickAccountingEditActivity extends AppCompatActivity {
         statusView = findViewById(R.id.qa_edit_status);
         Button cancelBtn = findViewById(R.id.qa_btn_cancel);
         Button saveBtn = findViewById(R.id.qa_btn_save);
+
+        ViewCompat.setOnApplyWindowInsetsListener(scrim, (v, insets) -> {
+            Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            int pad = dpToPx(12);
+            int topPad = pad + sysBars.top;
+            int bottomPad = pad + Math.max(sysBars.bottom, ime.bottom);
+            v.setPadding(pad + sysBars.left, topPad, pad + sysBars.right, bottomPad);
+
+            int totalHeight = v.getHeight() > 0 ? v.getHeight() : getResources().getDisplayMetrics().heightPixels;
+            int availableForCard = totalHeight - topPad - bottomPad;
+            int maxEditorPx = Math.max(dpToPx(96), availableForCard - dpToPx(205));
+            editText.setMaxHeight(maxEditorPx);
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(scrim);
 
         String folderName = QuickAccountingStore.getFolderName(this);
         String syncStatus = QuickAccountingStore.getSyncStatusText(this);
@@ -191,6 +210,10 @@ public class QuickAccountingEditActivity extends AppCompatActivity {
             return trimmedEnd + " ";
         }
         return trimmedEnd + "\n" + today + " ";
+    }
+
+    private int dpToPx(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
     private static String todayDateStr() {
