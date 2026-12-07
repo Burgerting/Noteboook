@@ -39,6 +39,7 @@ export default function AccountingApp() {
   const [isQuickTextSaving, setIsQuickTextSaving] = useState(false);
   const [quickTextStatus, setQuickTextStatus] = useState('');
   const lastSyncAtRef = useRef<number>(0);
+  const prevTokenRef = useRef<string | null>(token);
   
   // Form State
   const [amount, setAmount] = useState('');
@@ -100,6 +101,15 @@ export default function AccountingApp() {
     setQuickTextStatus('');
     loadData();
   }, [folderId]);
+
+  useEffect(() => {
+    if (prevTokenRef.current !== token) {
+      prevTokenRef.current = token;
+      if (token && folderId && records.length === 0 && !isLoading) {
+        loadData(true);
+      }
+    }
+  }, [token, folderId, records.length, isLoading]);
 
   useEffect(() => {
     const handleVisibility = () => {

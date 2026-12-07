@@ -173,10 +173,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshTokenSilently = useCallback(() => requestAccessToken(''), [requestAccessToken]);
   const reauthenticate = useCallback(() => requestAccessToken('select_account'), [requestAccessToken]);
 
+  // Register synchronously during render so child useEffects (e.g. AccountingApp mount) already have a live refresher
+  const refreshFnRef = useRef(refreshTokenSilently);
+  refreshFnRef.current = refreshTokenSilently;
+  setDriveTokenRefresher(() => refreshFnRef.current());
+
   useEffect(() => {
-    setDriveTokenRefresher(() => refreshTokenSilently());
+    setDriveTokenRefresher(() => refreshFnRef.current());
     return () => setDriveTokenRefresher(null);
-  }, [refreshTokenSilently]);
+  }, []);
 
   // Proactively check token expiry on mount, foreground return, and every 45 minutes
   useEffect(() => {
