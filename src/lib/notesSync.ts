@@ -18,7 +18,7 @@ export interface NoteItem {
   modifiedTime: string;
 }
 
-// 1. Fetch all text/markdown files in the folder (prefers 記事本/ subfolder, falls back to root)
+// 1. Fetch all text/markdown files in the folder (prefers notes/ subfolder, falls back to root)
 export async function getNotesList(token: string, folderId: string): Promise<NoteItem[]> {
   const { files: noteFiles } = await listFilesInSubpathWithFallback(
     token,
@@ -39,7 +39,7 @@ export async function getNoteContent(token: string, fileId: string): Promise<str
   return await readFileContent(token, fileId);
 }
 
-// 3. Create a new note inside 記事本/ subfolder
+// 3. Create a new note inside notes/ subfolder
 export async function createNote(token: string, folderId: string, title: string, content: string = ''): Promise<NoteItem> {
   const targetFolderId = await ensureFolderPath(token, folderId, DRIVE_PATHS.NOTES);
   const file = await createFile(token, targetFolderId, `${title}.md`, content, 'text/markdown');

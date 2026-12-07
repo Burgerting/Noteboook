@@ -2,14 +2,14 @@ export const DRIVE_API_URL = 'https://www.googleapis.com/drive/v3/files';
 export const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 
 export const DRIVE_PATHS = {
-  NOTES: ['記事本'],
-  ACCOUNTING_MONTHLY: ['記帳本', '每月收支'],
-  ACCOUNTING_CARDS: ['記帳本', '信用卡'],
-  ACCOUNTING_SETTINGS: ['記帳本', '固定支出與設定'],
+  NOTES: ['notes'],
+  ACCOUNTING_MONTHLY: ['accounting', 'monthly'],
+  ACCOUNTING_CARDS: ['accounting', 'credit_cards'],
+  ACCOUNTING_SETTINGS: ['accounting', 'settings'],
   ACCOUNTING_QUICK_TEXT: [] as readonly string[],
-  TRAVEL_TRIPS: ['旅遊', '行程資料'],
-  TRAVEL_TEMPLATES: ['旅遊', '清單範本'],
-  FOOD_LISTS: ['吃甚麼', '餐廳清單'],
+  TRAVEL_TRIPS: ['travel', 'trips'],
+  TRAVEL_TEMPLATES: ['travel', 'templates'],
+  FOOD_LISTS: ['food', 'lists'],
 } as const;
 
 let tokenRefresher: (() => Promise<string | null>) | null = null;

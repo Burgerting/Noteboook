@@ -40,6 +40,8 @@ export default function AccountingApp() {
   const [quickTextStatus, setQuickTextStatus] = useState('');
   const lastSyncAtRef = useRef<number>(0);
   const prevTokenRef = useRef<string | null>(token);
+  const recordsRef = useRef<AccountingRecord[]>(records);
+  recordsRef.current = records;
   
   // Form State
   const [amount, setAmount] = useState('');
@@ -73,18 +75,27 @@ export default function AccountingApp() {
     });
   };
 
-  const loadData = async (silent = false) => {
+  const loadData = async (silent = false, resetLocal = false) => {
     if (!token || !folderId) return;
     if (!silent) setIsLoading(true);
     try {
-      const syncedRecords = await syncAllAccountingRecords(token, folderId, records);
+      const syncedRecords = await syncAllAccountingRecords(
+        token,
+        folderId,
+        resetLocal ? [] : recordsRef.current
+      );
       setRecords(syncedRecords);
-      const fixed = await getFixedExpenses(token, folderId);
-      setFixedExpenses(fixed);
-      const insts = await getInstallments(token, folderId);
-      setInstallments(insts);
-      const options = await getChartOptions(token, folderId);
-      setChartOptions(options);
+      const [fixedRes, instsRes, optionsRes] = await Promise.allSettled([
+        getFixedExpenses(token, folderId),
+        getInstallments(token, folderId),
+        getChartOptions(token, folderId),
+      ]);
+      if (fixedRes.status === 'fulfilled') setFixedExpenses(fixedRes.value);
+      else console.error('Failed to load fixedExpenses', fixedRes.reason);
+      if (instsRes.status === 'fulfilled') setInstallments(instsRes.value);
+      else console.error('Failed to load installments', instsRes.reason);
+      if (optionsRes.status === 'fulfilled') setChartOptions(optionsRes.value);
+      else console.error('Failed to load chartOptions', optionsRes.reason);
       lastSyncAtRef.current = Date.now();
     } catch (e) {
       console.error(e);
@@ -96,10 +107,12 @@ export default function AccountingApp() {
 
   useEffect(() => {
     setRecords([]);
+    recordsRef.current = [];
+    setSelectedCategory(null);
     setExpandedRecordIds(new Set());
     setIsQuickTextLoaded(false);
     setQuickTextStatus('');
-    loadData();
+    loadData(false, true);
   }, [folderId]);
 
   useEffect(() => {
@@ -167,6 +180,24 @@ export default function AccountingApp() {
     }
   };
 
+  const handleDateRangeChange = (nextStart: string, nextEnd: string) => {
+    setStartDate(nextStart);
+    setEndDate(nextEnd);
+    const ymPattern = /^20\d{2}-\d{2}-\d{2}$/;
+    if (ymPattern.test(nextStart) && ymPattern.test(nextEnd)) {
+      const startYm = nextStart.substring(0, 7);
+      const endYm = nextEnd.substring(0, 7);
+      const [year, month] = startYm.split('-').map(Number);
+      const lastDay = new Date(year, month, 0).getDate();
+      const expectedEnd = `${startYm}-${String(lastDay).padStart(2, '0')}`;
+      if (startYm === endYm && nextStart === `${startYm}-01` && nextEnd === expectedEnd) {
+        setCurrentMonth(startYm);
+        return;
+      }
+    }
+    setCurrentMonth('');
+  };
+
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!amount || isNaN(Number(amount))) return;
@@ -208,32 +239,45 @@ export default function AccountingApp() {
   };
 
   // Dynamic Generation of Fixed Expenses & Installments
+  const validYmRegex = /^20\d{2}-\d{2}$/;
   const dynamicFixedRecords: AccountingRecord[] = [];
   let targetMonths: string[] = [];
-  if (currentMonth) {
+  if (currentMonth && validYmRegex.test(currentMonth)) {
     targetMonths = [currentMonth];
   } else {
-    // Generate all months between the earliest record/fixedExpense and today (or latest record/fixedExpense)
-    const allMonths = new Set(records.map(r => r.date.substring(0, 7)));
+    // Generate all valid months across records, fixedExpenses, installments, and active custom date range
+    const allMonths = new Set<string>();
+    const addYm = (raw?: string) => {
+      if (!raw) return;
+      const ym = raw.substring(0, 7);
+      if (validYmRegex.test(ym)) allMonths.add(ym);
+    };
+    records.forEach(r => addYm(r.date));
     fixedExpenses.forEach(f => {
-      if (f.startDate) allMonths.add(f.startDate);
-      if (f.endDate) allMonths.add(f.endDate);
+      addYm(f.startDate);
+      addYm(f.endDate);
     });
-    installments.forEach(i => {
-      if (i.startDate) allMonths.add(i.startDate);
-    });
+    installments.forEach(i => addYm(i.startDate));
+    addYm(startDate);
+    addYm(endDate);
     const todayYm = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
     allMonths.add(todayYm);
-    
+
     const sorted = Array.from(allMonths).sort();
     if (sorted.length > 0) {
-      const minDate = new Date(sorted[0] + '-01');
-      const maxDate = new Date(sorted[sorted.length - 1] + '-01');
-      
-      const iterDate = new Date(minDate);
-      while (iterDate <= maxDate) {
-        targetMonths.push(`${iterDate.getFullYear()}-${String(iterDate.getMonth() + 1).padStart(2, '0')}`);
-        iterDate.setMonth(iterDate.getMonth() + 1);
+      const startYmFilter = startDate && validYmRegex.test(startDate.substring(0, 7)) ? startDate.substring(0, 7) : '';
+      const endYmFilter = endDate && validYmRegex.test(endDate.substring(0, 7)) ? endDate.substring(0, 7) : '';
+      const minYm = startYmFilter || sorted[0];
+      const maxYm = endYmFilter || sorted[sorted.length - 1];
+
+      if (minYm <= maxYm) {
+        const minDate = new Date(minYm + '-01T00:00:00');
+        const maxDate = new Date(maxYm + '-01T00:00:00');
+        const iterDate = new Date(minDate);
+        while (iterDate <= maxDate && targetMonths.length < 240) {
+          targetMonths.push(`${iterDate.getFullYear()}-${String(iterDate.getMonth() + 1).padStart(2, '0')}`);
+          iterDate.setMonth(iterDate.getMonth() + 1);
+        }
       }
     } else {
       targetMonths.push(todayYm);
@@ -311,6 +355,14 @@ export default function AccountingApp() {
     return `${r.note || ''} ${detailsText}`;
   };
 
+  const matchesChartOption = (r: AccountingRecord, opt: ChartOption) => {
+    if (opt.matchType === 'category') return r.category === opt.keyword;
+    if (opt.matchType === 'note') {
+      return getRecordSearchableText(r).toLowerCase().includes(opt.keyword.toLowerCase());
+    }
+    return false;
+  };
+
   // Apply Search & Date Filter
   const filteredActiveRecords = activeRecords.filter(r => {
     if (startDate && r.date < startDate) return false;
@@ -321,26 +373,27 @@ export default function AccountingApp() {
     return r.category.toLowerCase().includes(q) || getRecordSearchableText(r).toLowerCase().includes(q);
   });
 
-  const expenses = filteredActiveRecords.filter(r => r.type === 'expense');
-  const incomes = filteredActiveRecords.filter(r => r.type === 'income');
-  
-  const generalRecords = filteredActiveRecords.filter(r => !r.isFixed);
-  const fixedRecords = filteredActiveRecords.filter(r => r.isFixed);
-  
-  
   const enabledOptions = chartOptions.filter(o => o.enabled);
-  const filterByChartOptions = (r: AccountingRecord) => {
-    if (selectedCategory) return r.category === selectedCategory;
-    if (enabledOptions.length === 0) return true; // If no options are checked, show all
-    return enabledOptions.some(opt => {
-      if (opt.matchType === 'category') return r.category === opt.keyword;
-      if (opt.matchType === 'note') return getRecordSearchableText(r).includes(opt.keyword);
-      return false;
-    });
-  };
 
-  const displayGeneralRecords = generalRecords.filter(filterByChartOptions);
-  const displayFixedRecords = fixedRecords.filter(filterByChartOptions);
+  // Records filtered by active Trend checkboxes (links Pie Chart, Stats, and Detail List)
+  const recordsAfterTrendFilter = enabledOptions.length === 0
+    ? filteredActiveRecords
+    : filteredActiveRecords.filter(r => enabledOptions.some(opt => matchesChartOption(r, opt)));
+
+  // Auto-clear selectedCategory if current date/trend filters eliminate all records for that category
+  useEffect(() => {
+    if (selectedCategory && !recordsAfterTrendFilter.some(r => r.category === selectedCategory)) {
+      setSelectedCategory(null);
+    }
+  }, [selectedCategory, recordsAfterTrendFilter]);
+
+  // Final linked records (Trend checkboxes AND Pie category selection) -> drives Stats & Detail List
+  const linkedRecords = selectedCategory
+    ? recordsAfterTrendFilter.filter(r => r.category === selectedCategory)
+    : recordsAfterTrendFilter;
+
+  const displayGeneralRecords = linkedRecords.filter(r => !r.isFixed);
+  const displayFixedRecords = linkedRecords.filter(r => r.isFixed);
 
   
   const sortedGeneralRecords = [...displayGeneralRecords].sort((a, b) => {
@@ -457,45 +510,77 @@ export default function AccountingApp() {
     );
   };
   
-  const totalExpense = expenses.reduce((sum, r) => sum + r.amount, 0);
-  const totalIncome = incomes.reduce((sum, r) => sum + r.amount, 0);
+  const pieExpenses = recordsAfterTrendFilter.filter(r => r.type === 'expense');
+  const linkedExpenses = linkedRecords.filter(r => r.type === 'expense');
+  const linkedIncomes = linkedRecords.filter(r => r.type === 'income');
 
-  // Group by category for pie chart
-  const expenseByCategory = expenses.reduce((acc, curr) => {
-    acc[curr.category] = (acc[curr.category] || 0) + curr.amount;
+  const totalExpense = linkedExpenses.reduce((sum, r) => sum + r.amount, 0);
+  const totalIncome = linkedIncomes.reduce((sum, r) => sum + r.amount, 0);
+
+  // Group by category for pie chart (reflects date range, search, and checked trend options; highlights selectedCategory)
+  const expenseByCategory = pieExpenses.reduce((acc, curr) => {
+    const cat = curr.category || '未分類';
+    acc[cat] = (acc[cat] || 0) + curr.amount;
     return acc;
   }, {} as Record<string, number>);
   
-  const pieData = Object.entries(expenseByCategory).map(([name, value]) => ({ name, value }));
+  const pieData = Object.entries(expenseByCategory)
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
 
-  // Line Chart Data Logic
+  // Line Chart Data Logic: links with selectedCategory AND checked chartOptions
+  const recordsForLineChart = selectedCategory
+    ? filteredActiveRecords.filter(r => r.category === selectedCategory)
+    : filteredActiveRecords;
+
+  const activeTrendSeries: Array<{ id: string; key: string; label: string; color: string; match: (r: AccountingRecord) => boolean }> =
+    enabledOptions.length > 0
+      ? enabledOptions.map((opt) => ({
+          id: opt.id,
+          key: opt.keyword,
+          label: opt.keyword,
+          color: COLORS[chartOptions.findIndex(o => o.id === opt.id) % COLORS.length],
+          match: (r: AccountingRecord) => matchesChartOption(r, opt),
+        }))
+      : selectedCategory
+        ? [{
+            id: `cat-${selectedCategory}`,
+            key: selectedCategory,
+            label: `${selectedCategory}（佔比選取）`,
+            color: COLORS[Math.max(0, pieData.findIndex(p => p.name === selectedCategory)) % COLORS.length],
+            match: (r: AccountingRecord) => r.category === selectedCategory,
+          }]
+        : [];
+
   const monthMap: Record<string, any> = {};
-  filteredActiveRecords.forEach(r => {
+  recordsForLineChart.forEach(r => {
     const ym = r.date.substring(0, 7);
+    if (!validYmRegex.test(ym)) return;
     if (!monthMap[ym]) {
       monthMap[ym] = { name: ym };
-      chartOptions.forEach(opt => { if (opt.enabled) monthMap[ym][opt.keyword] = 0; });
+      activeTrendSeries.forEach(s => { monthMap[ym][s.key] = 0; });
     }
-    
-    chartOptions.forEach(opt => {
-      if (!opt.enabled) return;
-      let matched = false;
-      if (opt.matchType === 'category' && r.category === opt.keyword) matched = true;
-      if (opt.matchType === 'note' && getRecordSearchableText(r).includes(opt.keyword)) matched = true;
-      
-      if (matched) {
-        if (monthMap[ym][opt.keyword] === undefined) monthMap[ym][opt.keyword] = 0;
-        monthMap[ym][opt.keyword] += r.amount;
+    activeTrendSeries.forEach(s => {
+      if (s.match(r)) {
+        monthMap[ym][s.key] = (monthMap[ym][s.key] || 0) + r.amount;
       }
     });
   });
 
   Object.values(monthMap).forEach(item => {
-    chartOptions.forEach(opt => {
-      if (opt.enabled && item[opt.keyword] === undefined) item[opt.keyword] = 0;
+    activeTrendSeries.forEach(s => {
+      if (item[s.key] === undefined) item[s.key] = 0;
     });
   });
   const lineChartData = Object.values(monthMap).sort((a: any, b: any) => a.name.localeCompare(b.name));
+
+  const handleClearTrendOptions = async () => {
+    const updated = chartOptions.map(o => ({ ...o, enabled: false }));
+    setChartOptions(updated);
+    if (token && folderId) {
+      await saveChartOptions(token, folderId, updated);
+    }
+  };
 
   const handleAddChartOption = async () => {
     if (!newChartOption.trim() || chartOptions.find(o => o.keyword === newChartOption.trim() && o.matchType === newOptionMatchType)) return;
@@ -556,7 +641,10 @@ export default function AccountingApp() {
     }
   };
 
-  const displayPieData = selectedCategory ? pieData.filter(d => d.name === selectedCategory) : pieData;
+  const handlePieCategoryClick = (categoryName?: string | null) => {
+    if (!categoryName) return;
+    setSelectedCategory(prev => (prev === categoryName ? null : categoryName));
+  };
 
   return (
     <>
@@ -738,26 +826,25 @@ export default function AccountingApp() {
           <input 
             type="date" 
             className="input-field" 
+            aria-label="統計開始日期"
             value={startDate} 
-            onChange={(e) => setStartDate(e.target.value)} 
+            onChange={(e) => handleDateRangeChange(e.target.value, endDate)} 
             style={{ width: '130px', padding: '0.4rem' }} 
           />
           <span>至</span>
           <input 
             type="date" 
             className="input-field" 
+            aria-label="統計結束日期"
             value={endDate} 
-            onChange={(e) => setEndDate(e.target.value)} 
+            onChange={(e) => handleDateRangeChange(startDate, e.target.value)} 
             style={{ width: '130px', padding: '0.4rem' }} 
           />
           <button 
             type="button" 
-            className="btn btn-ghost" 
-            style={{ fontSize: '0.8rem', padding: '0.25rem 0.5rem' }}
-            onClick={() => {
-              setStartDate('');
-              setEndDate('');
-            }}
+            className={`btn ${!startDate && !endDate ? 'btn-primary' : 'btn-ghost'}`}
+            style={{ fontSize: '0.8rem', padding: '0.25rem 0.6rem' }}
+            onClick={() => handleMonthChange('')}
           >
             全部區間
           </button>
@@ -766,46 +853,100 @@ export default function AccountingApp() {
         <div className="glass-panel accounting-stats-box" style={{ padding: '1.5rem', display: 'flex', justifyContent: 'space-around', textAlign: 'center' }}>
           <div>
             <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>總收入</div>
-            <div style={{ color: '#ef4444', fontSize: '1.5rem', fontWeight: 'bold' }}>${totalIncome}</div>
+            <div data-testid="stat-total-income" style={{ color: '#ef4444', fontSize: '1.5rem', fontWeight: 'bold' }}>${totalIncome}</div>
           </div>
           <div>
             <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>明細總支出</div>
-            <div style={{ color: '#10b981', fontSize: '1.5rem', fontWeight: 'bold' }}>${totalExpense}</div>
+            <div data-testid="stat-total-expense" style={{ color: '#10b981', fontSize: '1.5rem', fontWeight: 'bold' }}>${totalExpense}</div>
           </div>
           <div>
             <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>結餘</div>
-            <div style={{ color: totalIncome - totalExpense >= 0 ? '#ef4444' : '#10b981', fontSize: '1.5rem', fontWeight: 'bold' }}>
+            <div data-testid="stat-balance" style={{ color: totalIncome - totalExpense >= 0 ? '#ef4444' : '#10b981', fontSize: '1.5rem', fontWeight: 'bold' }}>
               ${totalIncome - totalExpense}
             </div>
           </div>
         </div>
 
-        <div className="glass-panel accounting-chart-box" style={{ padding: '1.5rem', height: '400px' }}>
-          <h3 style={{ marginBottom: '1rem', textAlign: 'center' }}>各項支出占比</h3>
+        <div className="glass-panel accounting-chart-box" style={{ padding: '1.5rem', minHeight: '420px', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <h3 style={{ margin: 0 }}>各項支出占比</h3>
+            {selectedCategory && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setSelectedCategory(null)}
+                style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', padding: '0.2rem 0.5rem' }}
+              >
+                <FilterX size={14} /> 取消分類 ({selectedCategory})
+              </button>
+            )}
+          </div>
           {pieData.length > 0 ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <RePieChart>
-                <Pie 
-                  data={displayPieData} cx="50%" cy="50%" innerRadius={60} outerRadius={100} paddingAngle={5} dataKey="value" 
-                  label={({name, percent}) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
-                  onClick={(data) => setSelectedCategory(data.name || null)}
-                  style={{ cursor: 'pointer' }}
-                >
-                  {displayPieData.map((entry) => {
-                    const originalIndex = pieData.findIndex(p => p.name === entry.name);
-                    return (
-                      <Cell 
-                        key={`cell-${originalIndex}`} 
-                        fill={COLORS[originalIndex % COLORS.length]} 
-                      />
-                    );
-                  })}
-                </Pie>
-                <PieTooltip formatter={(value) => `$${value}`} />
-              </RePieChart>
-            </ResponsiveContainer>
+            <>
+              <div style={{ width: '100%', height: '270px', minHeight: 0 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <RePieChart>
+                    <Pie 
+                      data={pieData} cx="50%" cy="50%" innerRadius={55} outerRadius={95} paddingAngle={4} dataKey="value" 
+                      isAnimationActive={false}
+                      label={({name, percent}) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
+                      onClick={(data: any, index: number) =>
+                        handlePieCategoryClick(data?.name || data?.payload?.name || pieData[index]?.name)
+                      }
+                      style={{ cursor: 'pointer' }}
+                    >
+                      {pieData.map((entry, idx) => {
+                        const isDimmed = Boolean(selectedCategory && entry.name !== selectedCategory);
+                        const isSelected = selectedCategory === entry.name;
+                        return (
+                          <Cell 
+                            key={`cell-${entry.name}`} 
+                            fill={COLORS[idx % COLORS.length]}
+                            fillOpacity={isDimmed ? 0.25 : 1}
+                            stroke={isSelected ? '#ffffff' : 'none'}
+                            strokeWidth={isSelected ? 2 : 0}
+                            style={{ cursor: 'pointer' }}
+                          />
+                        );
+                      })}
+                    </Pie>
+                    <PieTooltip formatter={(value) => `$${value}`} />
+                  </RePieChart>
+                </ResponsiveContainer>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', justifyContent: 'center' }}>
+                {pieData.map((entry, idx) => {
+                  const isSelected = selectedCategory === entry.name;
+                  return (
+                    <button
+                      key={`chip-${entry.name}`}
+                      type="button"
+                      data-testid="pie-category-chip"
+                      data-category={entry.name}
+                      onClick={() => handlePieCategoryClick(entry.name)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        padding: '0.2rem 0.55rem',
+                        borderRadius: '999px',
+                        border: isSelected ? '1px solid var(--accent-primary)' : '1px solid rgba(255,255,255,0.12)',
+                        backgroundColor: isSelected ? 'rgba(59,130,246,0.22)' : 'rgba(255,255,255,0.06)',
+                        color: 'var(--text-primary)',
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: COLORS[idx % COLORS.length] }} />
+                      <span>{entry.name}</span>
+                      <span style={{ color: 'var(--text-secondary)' }}>${entry.value}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
           ) : (
-             <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>尚無資料</div>
+             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}>尚無資料</div>
           )}
         </div>
 
@@ -839,23 +980,49 @@ export default function AccountingApp() {
               </label>
             ))}
           </div>
-          {lineChartData.length > 0 && chartOptions.some(o => o.enabled) ? (
-            <div style={{ flex: 1, minHeight: 0 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={lineChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
-                  <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={12} tickMargin={10} />
-                  <YAxis stroke="var(--text-secondary)" fontSize={12} width={60} tickFormatter={(value) => `$${value}`} />
-                  <LineTooltip contentStyle={{ backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '0.5rem' }} />
-                  <Legend wrapperStyle={{ fontSize: '0.85rem' }} />
-                  {chartOptions.filter(o => o.enabled).map((opt) => (
-                    <Line key={opt.id} type="monotone" dataKey={opt.keyword} stroke={COLORS[chartOptions.findIndex(o => o.id === opt.id) % COLORS.length]} strokeWidth={2} activeDot={{ r: 6 }} />
-                  ))}
-                </LineChart>
-              </ResponsiveContainer>
+          {lineChartData.length > 0 && activeTrendSeries.length > 0 ? (
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+              {lineChartData.length === 1 && currentMonth && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => handleMonthChange('')}
+                    style={{ fontSize: '0.75rem', padding: '0.15rem 0.5rem', color: 'var(--accent-primary)' }}
+                  >
+                    目前僅顯示 {currentMonth} 單月，點此展開全部歷史折線
+                  </button>
+                </div>
+              )}
+              <div style={{ flex: 1, minHeight: 0 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={lineChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
+                    <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={12} tickMargin={10} />
+                    <YAxis stroke="var(--text-secondary)" fontSize={12} width={60} tickFormatter={(value) => `$${value}`} />
+                    <LineTooltip contentStyle={{ backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '0.5rem' }} />
+                    <Legend wrapperStyle={{ fontSize: '0.85rem' }} />
+                    {activeTrendSeries.map((s) => (
+                      <Line
+                        key={s.id}
+                        type="monotone"
+                        dataKey={s.key}
+                        name={s.label}
+                        stroke={s.color}
+                        strokeWidth={2}
+                        isAnimationActive={false}
+                        dot={{ r: 4 }}
+                        activeDot={{ r: 6 }}
+                      />
+                    ))}
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
             </div>
           ) : (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}>請勾選上方項目來顯示趨勢</div>
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', textAlign: 'center' }}>
+              請勾選上方項目，或點擊左側「各項支出占比」任一分類來顯示趨勢
+            </div>
           )}
         </div>
 
@@ -863,11 +1030,16 @@ export default function AccountingApp() {
         <div className="glass-panel accounting-list-box" style={{ padding: '1.5rem', flex: 1, minHeight: '300px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               <h3 style={{ margin: 0 }}>紀錄明細</h3>
               {selectedCategory && (
-                <button className="btn btn-ghost" type="button" onClick={() => setSelectedCategory(null)} style={{ fontSize: '0.85rem', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', padding: '0.25rem 0.5rem' }}>
-                  <FilterX size={14} style={{ marginRight: '0.25rem' }} /> 清除 ({selectedCategory})
+                <button className="btn btn-ghost" type="button" onClick={() => setSelectedCategory(null)} style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', padding: '0.2rem 0.5rem' }}>
+                  <FilterX size={14} style={{ marginRight: '0.25rem' }} /> 清除分類 ({selectedCategory})
+                </button>
+              )}
+              {enabledOptions.length > 0 && (
+                <button className="btn btn-ghost" type="button" onClick={handleClearTrendOptions} style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', padding: '0.2rem 0.5rem' }}>
+                  <FilterX size={14} style={{ marginRight: '0.25rem' }} /> 取消趨勢篩選 ({enabledOptions.map(o => o.keyword).join('、')})
                 </button>
               )}
             </div>
@@ -881,26 +1053,28 @@ export default function AccountingApp() {
             />
           </div>
 
-          {records.length === 0 ? (
+          {activeRecords.length === 0 ? (
             <p>本月尚無紀錄。</p>
           ) : (
             <>
               {/* General Records */}
-              {(displayGeneralRecords.length > 0 || !selectedCategory) && (
-                <div>
-                  <h4 style={{ color: 'var(--text-secondary)', marginBottom: '0.5rem', fontSize: '0.9rem' }}>一般紀錄</h4>
-                  {displayGeneralRecords.length === 0 ? <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>無</p> : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                      {sortedGeneralRecords.map(r => renderRecordItem(r))}
-                    </div>
-                  )}
-                </div>
-              )}
+              <div>
+                <h4 style={{ color: 'var(--text-secondary)', marginBottom: '0.5rem', fontSize: '0.9rem' }}>
+                  一般紀錄 ({sortedGeneralRecords.length})
+                </h4>
+                {displayGeneralRecords.length === 0 ? <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>無</p> : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    {sortedGeneralRecords.map(r => renderRecordItem(r))}
+                  </div>
+                )}
+              </div>
 
               {/* Fixed Expenses */}
-              {(displayFixedRecords.length > 0 || fixedRecords.length > 0) && (
+              {(displayFixedRecords.length > 0 || !selectedCategory) && (
                 <div>
-                  <h4 style={{ color: 'var(--text-secondary)', marginBottom: '0.5rem', fontSize: '0.9rem', marginTop: '1rem' }}>固定支出</h4>
+                  <h4 style={{ color: 'var(--text-secondary)', marginBottom: '0.5rem', fontSize: '0.9rem', marginTop: '1rem' }}>
+                    固定支出 ({sortedFixedRecords.length})
+                  </h4>
                   {displayFixedRecords.length === 0 ? <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>無</p> : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                       {sortedFixedRecords.map(r => renderRecordItem(r))}

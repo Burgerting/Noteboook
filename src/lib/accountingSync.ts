@@ -49,18 +49,24 @@ export async function syncAllAccountingRecords(
     f => f.name.endsWith('-accounting.json')
   );
 
-  const fileContents = await Promise.all(
-    accountingFiles.map(async (fileInfo) => {
-      try {
-        const content = await readFileContent(token, fileInfo.id);
-        const parsed = JSON.parse(content);
-        return Array.isArray(parsed) ? parsed : [];
-      } catch (e) {
-        console.error('Failed to parse remote records from', fileInfo.name, e);
-        return [];
-      }
-    })
-  );
+  const fileContents: AccountingRecord[][] = [];
+  const batchSize = 6;
+  for (let i = 0; i < accountingFiles.length; i += batchSize) {
+    const batch = accountingFiles.slice(i, i + batchSize);
+    const batchResults = await Promise.all(
+      batch.map(async (fileInfo) => {
+        try {
+          const content = await readFileContent(token, fileInfo.id);
+          const parsed = JSON.parse(content);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+          console.error('Failed to parse remote records from', fileInfo.name, e);
+          return [];
+        }
+      })
+    );
+    fileContents.push(...batchResults);
+  }
 
   const remoteRecords: AccountingRecord[] = fileContents.flat();
 
