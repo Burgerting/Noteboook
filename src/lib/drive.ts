@@ -372,6 +372,90 @@ export async function deleteFile(token: string, fileId: string): Promise<void> {
   await fetchWithAuth(url, token, { method: 'DELETE' });
 }
 
+export interface DriveFolderItem {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+  shared?: boolean;
+}
+
+export async function listSelectableDriveFolders(
+  token: string,
+  searchQuery?: string
+): Promise<DriveFolderItem[]> {
+  const trimmed = (searchQuery || '').trim();
+  if (token === 'mock-token') {
+    const mockFolders: DriveFolderItem[] = [
+      {
+        id: 'mock-shared-junjun',
+        name: 'JUNJUNHouse Notebook',
+        shared: true,
+        modifiedTime: new Date().toISOString(),
+      },
+      {
+        id: 'mock-personal-folder',
+        name: 'SyncApp_Personal',
+        shared: false,
+        modifiedTime: new Date(Date.now() - 86400000).toISOString(),
+      },
+    ];
+    if (!trimmed) return mockFolders;
+    const lower = trimmed.toLowerCase();
+    return mockFolders.filter(f => f.name.toLowerCase().includes(lower));
+  }
+
+  let q: string;
+  let pageSize: number;
+  if (trimmed) {
+    const escaped = trimmed.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    q = `mimeType = 'application/vnd.google-apps.folder' and trashed = false and name contains '${escaped}'`;
+    pageSize = 40;
+  } else {
+    q = `mimeType = 'application/vnd.google-apps.folder' and trashed = false and ('root' in parents or sharedWithMe = true)`;
+    pageSize = 50;
+  }
+
+  const url = `${DRIVE_API_URL}?q=${encodeURIComponent(q)}&orderBy=${encodeURIComponent('modifiedTime desc')}&pageSize=${pageSize}&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=${encodeURIComponent('files(id,name,modifiedTime,shared)')}`;
+  const response = await fetchWithAuth(url, token);
+  const data = await response.json();
+  const files: DriveFolderItem[] = Array.isArray(data?.files)
+    ? data.files.map((f: any) => ({
+        id: String(f.id),
+        name: String(f.name || '未命名資料夾'),
+        modifiedTime: f.modifiedTime,
+        shared: Boolean(f.shared),
+      }))
+    : [];
+
+  return files.sort((a, b) => Number(Boolean(b.shared)) - Number(Boolean(a.shared)));
+}
+
+export async function getFolderMetadata(
+  token: string,
+  folderId: string
+): Promise<DriveFolderItem | null> {
+  if (token === 'mock-token') {
+    return { id: folderId, name: 'Mock Shared Folder', shared: true };
+  }
+
+  try {
+    const url = `${DRIVE_API_URL}/${encodeURIComponent(folderId)}?fields=id,name,mimeType,modifiedTime,shared&supportsAllDrives=true`;
+    const response = await fetchWithAuth(url, token);
+    const data = await response.json();
+    if (data?.mimeType !== 'application/vnd.google-apps.folder') {
+      return null;
+    }
+    return {
+      id: String(data.id),
+      name: String(data.name || '未命名資料夾'),
+      modifiedTime: data.modifiedTime,
+      shared: Boolean(data.shared),
+    };
+  } catch {
+    return null;
+  }
+}
+
 // 6. Verify if a folder exists and is accessible
 export async function verifyFolderAccess(token: string, folderId: string): Promise<boolean> {
   if (token === 'mock-token') {
@@ -379,7 +463,7 @@ export async function verifyFolderAccess(token: string, folderId: string): Promi
   }
 
   try {
-    const url = `${DRIVE_API_URL}/${folderId}?fields=id,mimeType`;
+    const url = `${DRIVE_API_URL}/${encodeURIComponent(folderId)}?fields=id,mimeType&supportsAllDrives=true`;
     const response = await fetchWithAuth(url, token);
     const data = await response.json();
     return data.mimeType === 'application/vnd.google-apps.folder';
