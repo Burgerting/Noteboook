@@ -1,5 +1,7 @@
 Write-Host "Building Web Assets..."
+$env:VITE_BASE_PATH = "/"
 npm run build
+Remove-Item Env:VITE_BASE_PATH -ErrorAction SilentlyContinue
 Write-Host "Syncing to Android..."
 npx cap sync android
 

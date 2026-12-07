@@ -9,6 +9,7 @@ import FoodApp from './components/food/FoodApp';
 import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils } from 'lucide-react';
 import { getOrCreatePersonalFolder } from './lib/drive';
 import FolderSelectModal from './components/FolderSelect';
+import { getPendingWidgetNote, onWidgetOpenNote } from './lib/stickyWidget';
 
 function MainApp() {
   const { 
@@ -38,6 +39,33 @@ function MainApp() {
   const [showFolderModal, setShowFolderModal] = useState(false);
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [editFolderName, setEditFolderName] = useState('');
+  const [pendingWidgetNoteId, setPendingWidgetNoteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token || !personalFolderId) return;
+
+    const handleOpen = (payload: { noteId?: string; folderId?: string } | null) => {
+      if (!payload?.noteId) return;
+      if (
+        payload.folderId &&
+        (payload.folderId === personalFolderId || sharedFolders.some(f => f.id === payload.folderId))
+      ) {
+        setActiveFolderId(payload.folderId);
+      }
+      setPendingWidgetNoteId(payload.noteId);
+      navigate('/notes');
+      closeSidebar();
+    };
+
+    getPendingWidgetNote().then(handleOpen);
+    let unlisten: (() => void) | null = null;
+    onWidgetOpenNote(handleOpen).then(fn => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [token, personalFolderId, sharedFolders, setActiveFolderId, navigate]);
 
   useEffect(() => {
     if (token && !personalFolderId && !isInitializing) {
@@ -247,7 +275,11 @@ function MainApp() {
             </div>
           )}
           {activeApp === 'notes' ? (
-            <NotesApp key={activeFolderId} />
+            <NotesApp
+              key={activeFolderId}
+              initialNoteId={pendingWidgetNoteId}
+              onInitialNoteConsumed={() => setPendingWidgetNoteId(null)}
+            />
           ) : activeApp === 'accounting' ? (
             <AccountingApp key={activeFolderId} />
           ) : activeApp === 'food' ? (

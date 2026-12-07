@@ -33,6 +33,32 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <receiver
+            android:name=".widget.StickyNoteWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_sticky_note_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sticky_note_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.StickyNotePinCallbackReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name=".widget.StickyNoteWidgetConfigureActivity"
+            android:exported="true"
+            android:label="設定桌面便利貼"
+            android:theme="@style/Theme.AppCompat.NoActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
     </application>
 
     <!-- Permissions -->

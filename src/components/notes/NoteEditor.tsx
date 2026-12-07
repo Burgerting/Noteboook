@@ -3,12 +3,15 @@ import { useAuth } from '../../store/AuthContext';
 import { getNoteContent, syncNote } from '../../lib/notesSync';
 import type { NoteItem } from '../../lib/notesSync';
 import { createFile } from '../../lib/drive';
-import { Save, Loader2, Image as ImageIcon, CheckCircle, List, ListOrdered, CheckSquare, Edit3, Eye } from 'lucide-react';
+import { Save, Loader2, Image as ImageIcon, CheckCircle, List, ListOrdered, CheckSquare, Edit3, Eye, Pin } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { updateWidgetNoteContent } from '../../lib/stickyWidget';
 
 interface NoteEditorProps {
   note: NoteItem;
+  folderName?: string;
+  onPinToWidget?: (content: string) => void;
 }
 
 const ResizableImage = ({ 
@@ -105,7 +108,7 @@ const ResizableImage = ({
   );
 };
 
-export default function NoteEditor({ note }: NoteEditorProps) {
+export default function NoteEditor({ note, folderName = '', onPinToWidget }: NoteEditorProps) {
   const { token, activeFolderId: folderId } = useAuth();
   
   const [content, setContent] = useState('');
@@ -136,6 +139,16 @@ export default function NoteEditor({ note }: NoteEditorProps) {
         if (isMounted) {
           setContent(text);
           setOriginalContent(text);
+          if (folderId) {
+            updateWidgetNoteContent({
+              noteId: note.id,
+              folderId,
+              folderName,
+              title: note.name,
+              content: text,
+              modifiedTime: note.modifiedTime,
+            });
+          }
         }
       } catch (e) {
         console.error('Failed to load note content', e);
@@ -153,9 +166,19 @@ export default function NoteEditor({ note }: NoteEditorProps) {
     setIsSuccess(false);
     
     try {
-      const { mergedContent } = await syncNote(token, note.id, originalContent, contentToSave);
+      const { mergedContent, serverModifiedTime } = await syncNote(token, note.id, originalContent, contentToSave);
       setContent(mergedContent);
       setOriginalContent(mergedContent);
+      if (folderId) {
+        updateWidgetNoteContent({
+          noteId: note.id,
+          folderId,
+          folderName,
+          title: note.name,
+          content: mergedContent,
+          modifiedTime: serverModifiedTime,
+        });
+      }
       setIsSuccess(true);
       setTimeout(() => setIsSuccess(false), 3000);
     } catch (e) {
@@ -315,6 +338,18 @@ export default function NoteEditor({ note }: NoteEditorProps) {
           <button className="btn btn-ghost" onClick={() => fileInputRef.current?.click()} disabled={isSaving} title="上傳圖片" style={{ padding: '0.5rem' }}>
             <ImageIcon size={18} />
           </button>
+
+          {onPinToWidget && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => onPinToWidget(content)}
+              title="釘選到手機桌面便利貼"
+              style={{ padding: '0.45rem 0.6rem', fontSize: '0.82rem' }}
+            >
+              <Pin size={16} color="var(--accent-primary)" /> 釘選桌面
+            </button>
+          )}
           
           <button className={`btn ${isDirty ? 'btn-primary' : 'btn-ghost'}`} onClick={() => handleSave()} disabled={isSaving || (!isDirty && !isSuccess)}>
             {isSaving ? <Loader2 size={18} className="animate-spin" /> : isSuccess ? <CheckCircle size={18} color="var(--success)" /> : <Save size={18} />}

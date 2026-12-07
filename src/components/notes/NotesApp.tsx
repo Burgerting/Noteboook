@@ -1,15 +1,29 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { getNotesList, createNote, deleteNote } from '../../lib/notesSync';
+import { getNotesList, getNoteContent, createNote, deleteNote } from '../../lib/notesSync';
 import type { NoteItem } from '../../lib/notesSync';
 import NoteEditor from './NoteEditor';
-import { Plus, Trash2, FileText, Loader2, ChevronDown, ChevronRight } from 'lucide-react';
+import { Plus, Trash2, FileText, Loader2, ChevronDown, ChevronRight, Pin } from 'lucide-react';
+import {
+  isAndroidNativeWidgetAvailable,
+  syncNotesCatalogToWidget,
+  updateWidgetNoteContent,
+  removeNoteFromWidget,
+  getActiveWidgetBindings,
+  pinNoteToAndroidHomeScreen,
+} from '../../lib/stickyWidget';
 
-export default function NotesApp() {
+interface NotesAppProps {
+  initialNoteId?: string | null;
+  onInitialNoteConsumed?: () => void;
+}
+
+export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: NotesAppProps) {
   const { 
     token, 
     activeFolderId,
-    personalFolderId
+    personalFolderId,
+    sharedFolders,
   } = useAuth();
   
   const [notes, setNotes] = useState<NoteItem[]>([]);
@@ -17,6 +31,23 @@ export default function NotesApp() {
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [isListExpanded, setIsListExpanded] = useState(false);
+  const [pinnedNoteIds, setPinnedNoteIds] = useState<Set<string>>(() => new Set());
+  const showAndroidPin = isAndroidNativeWidgetAvailable();
+
+  const activeFolderName =
+    activeFolderId === personalFolderId
+      ? '我的專屬空間'
+      : sharedFolders.find(f => f.id === activeFolderId)?.customName ||
+        sharedFolders.find(f => f.id === activeFolderId)?.originalName ||
+        '共用空間';
+
+  const refreshPinnedSet = useCallback(async () => {
+    if (!showAndroidPin) return new Set<string>();
+    const bindings = await getActiveWidgetBindings();
+    const ids = new Set(bindings.map(b => b.noteId).filter(Boolean));
+    setPinnedNoteIds(ids);
+    return ids;
+  }, [showAndroidPin]);
 
   const loadNotes = async () => {
     if (!token || !activeFolderId) return;
@@ -25,6 +56,45 @@ export default function NotesApp() {
     try {
       const list = await getNotesList(token, activeFolderId);
       setNotes(list);
+
+      await syncNotesCatalogToWidget(
+        activeFolderId,
+        activeFolderName,
+        list.map(n => ({
+          id: n.id,
+          folderId: activeFolderId,
+          folderName: activeFolderName,
+          title: n.name,
+          modifiedTime: n.modifiedTime,
+        }))
+      );
+
+      if (initialNoteId) {
+        const target = list.find(n => n.id === initialNoteId);
+        if (target) {
+          setActiveNote(target);
+          onInitialNoteConsumed?.();
+        }
+      }
+
+      if (showAndroidPin) {
+        const pinnedIds = await refreshPinnedSet();
+        const boundNotes = list.filter(n => pinnedIds.has(n.id));
+        for (const bn of boundNotes) {
+          getNoteContent(token, bn.id)
+            .then(txt =>
+              updateWidgetNoteContent({
+                noteId: bn.id,
+                folderId: activeFolderId,
+                folderName: activeFolderName,
+                title: bn.name,
+                content: txt,
+                modifiedTime: bn.modifiedTime,
+              })
+            )
+            .catch(() => {});
+        }
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -36,6 +106,41 @@ export default function NotesApp() {
     loadNotes();
   }, [token, activeFolderId]);
 
+  useEffect(() => {
+    if (!initialNoteId || notes.length === 0) return;
+    const target = notes.find(n => n.id === initialNoteId);
+    if (target) {
+      setActiveNote(target);
+      onInitialNoteConsumed?.();
+    }
+  }, [initialNoteId, notes, onInitialNoteConsumed]);
+
+  const handlePinNote = async (note: NoteItem, knownContent?: string) => {
+    if (!token || !activeFolderId) return;
+    try {
+      const content = knownContent !== undefined ? knownContent : await getNoteContent(token, note.id);
+      const res = await pinNoteToAndroidHomeScreen({
+        noteId: note.id,
+        folderId: activeFolderId,
+        folderName: activeFolderName,
+        title: note.name,
+        content,
+        modifiedTime: note.modifiedTime,
+        colorTheme: 'yellow',
+      });
+      if (!res.supported || !res.requested) {
+        alert('您的手機桌面不支援自動釘選，請長按手機桌面 → 小工具 → 新增「SyncApp 便利貼」並選擇此筆記！');
+      } else {
+        setTimeout(() => {
+          refreshPinnedSet();
+        }, 1200);
+      }
+    } catch (err) {
+      console.error('Pin widget failed:', err);
+      alert('無法釘選便利貼，請改由手機桌面長按新增「SyncApp 便利貼」小工具。');
+    }
+  };
+
   const handleCreate = async () => {
     if (!token || !activeFolderId) return;
     const title = prompt('請輸入筆記標題：');
@@ -43,9 +148,18 @@ export default function NotesApp() {
     
     setIsCreating(true);
     try {
-      const newNote = await createNote(token, activeFolderId, title, '# ' + title + '\n\n');
+      const initialContent = '# ' + title + '\n\n';
+      const newNote = await createNote(token, activeFolderId, title, initialContent);
       setNotes([newNote, ...notes]);
       setActiveNote(newNote);
+      await updateWidgetNoteContent({
+        noteId: newNote.id,
+        folderId: activeFolderId,
+        folderName: activeFolderName,
+        title: newNote.name,
+        content: initialContent,
+        modifiedTime: newNote.modifiedTime,
+      });
     } catch (e) {
       console.error(e);
       alert('建立筆記失敗');
@@ -65,6 +179,7 @@ export default function NotesApp() {
       if (activeNote?.id === id) {
         setActiveNote(null);
       }
+      await removeNoteFromWidget(id);
     } catch (err) {
       console.error(err);
       alert('刪除失敗');
@@ -113,14 +228,32 @@ export default function NotesApp() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', overflow: 'hidden' }}>
                   <FileText size={16} color={activeNote?.id === note.id ? "var(--accent-primary)" : "var(--text-secondary)"} />
                   <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: activeNote?.id === note.id ? "var(--text-primary)" : "var(--text-secondary)", fontWeight: activeNote?.id === note.id ? 500 : 400 }}>{note.name}</span>
+                  {pinnedNoteIds.has(note.id) && (
+                    <Pin size={12} color="var(--accent-primary)" style={{ flexShrink: 0 }} />
+                  )}
                 </div>
-                <button 
-                  className="btn btn-ghost" 
-                  style={{ padding: '0.25rem', opacity: activeNote?.id === note.id ? 1 : 0.4 }} 
-                  onClick={(e) => handleDelete(e, note.id)}
-                >
-                  <Trash2 size={14} color="var(--danger)" />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.15rem', flexShrink: 0 }}>
+                  {showAndroidPin && (
+                    <button
+                      className="btn btn-ghost"
+                      style={{ padding: '0.25rem', opacity: pinnedNoteIds.has(note.id) ? 1 : 0.6 }}
+                      title="釘選到手機桌面"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePinNote(note);
+                      }}
+                    >
+                      <Pin size={14} color="var(--accent-primary)" />
+                    </button>
+                  )}
+                  <button 
+                    className="btn btn-ghost" 
+                    style={{ padding: '0.25rem', opacity: activeNote?.id === note.id ? 1 : 0.4 }} 
+                    onClick={(e) => handleDelete(e, note.id)}
+                  >
+                    <Trash2 size={14} color="var(--danger)" />
+                  </button>
+                </div>
               </div>
             ))
           )}
@@ -131,7 +264,11 @@ export default function NotesApp() {
       {/* Main Editor Area */}
       <div className="glass-panel notes-editor">
         {activeNote ? (
-          <NoteEditor note={activeNote} />
+          <NoteEditor
+            note={activeNote}
+            folderName={activeFolderName}
+            onPinToWidget={showAndroidPin ? (txt) => handlePinNote(activeNote, txt) : undefined}
+          />
         ) : (
           <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', flexDirection: 'column', gap: '1rem' }}>
             <FileText size={48} style={{ opacity: 0.2 }} />
