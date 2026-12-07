@@ -914,7 +914,7 @@ export default function AccountingApp() {
                   </RePieChart>
                 </ResponsiveContainer>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', justifyContent: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: '0.4rem', width: '100%' }}>
                 {pieData.map((entry, idx) => {
                   const isSelected = selectedCategory === entry.name;
                   return (
@@ -923,23 +923,28 @@ export default function AccountingApp() {
                       type="button"
                       data-testid="pie-category-chip"
                       data-category={entry.name}
+                      title={`${entry.name} $${entry.value}`}
                       onClick={() => handlePieCategoryClick(entry.name)}
                       style={{
-                        display: 'inline-flex',
+                        display: 'flex',
+                        flexDirection: 'column',
                         alignItems: 'center',
-                        gap: '0.35rem',
-                        padding: '0.2rem 0.55rem',
-                        borderRadius: '999px',
+                        justifyContent: 'center',
+                        gap: '0.12rem',
+                        minWidth: 0,
+                        padding: '0.3rem 0.25rem',
+                        borderRadius: '0.6rem',
                         border: isSelected ? '1px solid var(--accent-primary)' : '1px solid rgba(255,255,255,0.12)',
                         backgroundColor: isSelected ? 'rgba(59,130,246,0.22)' : 'rgba(255,255,255,0.06)',
                         color: 'var(--text-primary)',
-                        fontSize: '0.78rem',
                         cursor: 'pointer',
                       }}
                     >
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: COLORS[idx % COLORS.length] }} />
-                      <span>{entry.name}</span>
-                      <span style={{ color: 'var(--text-secondary)' }}>${entry.value}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', maxWidth: '100%', minWidth: 0 }}>
+                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0, backgroundColor: COLORS[idx % COLORS.length] }} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{entry.name}</span>
+                      </span>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.7rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>${entry.value}</span>
                     </button>
                   );
                 })}
