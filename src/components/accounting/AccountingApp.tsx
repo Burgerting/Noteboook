@@ -1,21 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { syncAllAccountingRecords, saveMonthAccountingRecords, getFixedExpenses, getInstallments, getChartOptions, saveChartOptions, getQuickExpenseText, saveQuickExpenseText } from '../../lib/accountingSync';
+import { syncAllAccountingRecords, saveMonthAccountingRecords, getFixedExpenses, getInstallments, getChartOptions, saveChartOptions, getQuickExpenseTextWithMeta, saveQuickExpenseText } from '../../lib/accountingSync';
 import type { ChartOption } from '../../lib/accountingSync';
 import EditRecordModal from './EditRecordModal';
 import type { FixedExpense, Installment } from '../../lib/accountingSync';
 import type { AccountingRecord } from '../../lib/accountingSync';
 import { PieChart as RePieChart, Pie, Cell, Tooltip as PieTooltip, ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, Tooltip as LineTooltip } from 'recharts';
-import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, FilterX, Plus, Settings, Edit2, Save, FileText } from 'lucide-react';
+import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, FilterX, Plus, Settings, Edit2, Save, FileText, Pin } from 'lucide-react';
 import FixedExpensesModal from './FixedExpensesModal';
 import InstallmentsModal from './InstallmentsModal';
 import CreditCardTab from './CreditCardTab';
+import { isAndroidNativeApp } from '../../lib/nativeAuth';
+import { getQuickAccountingWidgetState, pinQuickAccountingWidget, syncQuickAccountingToWidget } from '../../lib/quickAccountingWidget';
 
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
 export default function AccountingApp() {
-  const { token, activeFolderId: folderId, userInfo } = useAuth();
+  const { token, activeFolderId: folderId, personalFolderId, sharedFolders, userInfo } = useAuth();
+  const isAndroidApp = isAndroidNativeApp();
+  const sharedMatch = sharedFolders.find(f => f.id === folderId);
+  const activeFolderName = folderId === personalFolderId
+    ? '我的專屬空間'
+    : (sharedMatch ? (sharedMatch.customName || sharedMatch.originalName) : '記帳本');
   
   const [currentMonth, setCurrentMonth] = useState(() => {
     const today = new Date();
@@ -38,6 +45,7 @@ export default function AccountingApp() {
   const [isQuickTextLoaded, setIsQuickTextLoaded] = useState(false);
   const [isQuickTextSaving, setIsQuickTextSaving] = useState(false);
   const [quickTextStatus, setQuickTextStatus] = useState('');
+  const quickWidgetSyncLockRef = useRef(false);
   const lastSyncAtRef = useRef<number>(0);
   const prevTokenRef = useRef<string | null>(token);
   const recordsRef = useRef<AccountingRecord[]>(records);
@@ -117,6 +125,47 @@ export default function AccountingApp() {
     }
   };
 
+  const syncQuickTextWithNativeWidget = async () => {
+    if (!isAndroidApp || !token || !folderId || quickWidgetSyncLockRef.current) return;
+    quickWidgetSyncLockRef.current = true;
+    try {
+      const expiresAt = Number(localStorage.getItem('google_token_expires_at') || '0');
+      const nativeState = await getQuickAccountingWidgetState();
+      if (nativeState?.pendingSync && nativeState.folderId === folderId) {
+        const savedFileId = await saveQuickExpenseText(token, folderId, nativeState.content);
+        setQuickText(nativeState.content);
+        setIsQuickTextLoaded(true);
+        setQuickTextStatus('已自動同步桌面小工具的編輯！');
+        await syncQuickAccountingToWidget({
+          folderId,
+          folderName: activeFolderName,
+          fileId: savedFileId,
+          content: nativeState.content,
+          accessToken: token,
+          expiresAt,
+          clearPending: true,
+        });
+      } else {
+        const { fileId, content } = await getQuickExpenseTextWithMeta(token, folderId);
+        setQuickText(content);
+        setIsQuickTextLoaded(true);
+        await syncQuickAccountingToWidget({
+          folderId,
+          folderName: activeFolderName,
+          fileId,
+          content,
+          accessToken: token,
+          expiresAt,
+          clearPending: false,
+        });
+      }
+    } catch (e) {
+      console.warn('syncQuickTextWithNativeWidget failed:', e);
+    } finally {
+      quickWidgetSyncLockRef.current = false;
+    }
+  };
+
   useEffect(() => {
     setRecords([]);
     recordsRef.current = [];
@@ -125,6 +174,9 @@ export default function AccountingApp() {
     setIsQuickTextLoaded(false);
     setQuickTextStatus('');
     loadData(false, true);
+    if (isAndroidApp) {
+      syncQuickTextWithNativeWidget();
+    }
   }, [folderId]);
 
   useEffect(() => {
@@ -133,27 +185,47 @@ export default function AccountingApp() {
       if (token && folderId && records.length === 0 && !isLoading) {
         loadData(true);
       }
+      if (token && folderId && isAndroidApp) {
+        syncQuickTextWithNativeWidget();
+      }
     }
   }, [token, folderId, records.length, isLoading]);
 
   useEffect(() => {
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastSyncAtRef.current > 60_000) {
-        loadData(true);
+      if (document.visibilityState === 'visible') {
+        if (Date.now() - lastSyncAtRef.current > 60_000) {
+          loadData(true);
+        }
+        if (isAndroidApp) {
+          syncQuickTextWithNativeWidget();
+        }
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [token, folderId]);
+  }, [token, folderId, activeFolderName]);
 
   const handleToggleQuickText = async () => {
     const next = !isQuickTextExpanded;
     setIsQuickTextExpanded(next);
     if (next && !isQuickTextLoaded && token && folderId) {
       try {
-        const txt = await getQuickExpenseText(token, folderId);
-        setQuickText(txt);
+        const { fileId, content } = await getQuickExpenseTextWithMeta(token, folderId);
+        setQuickText(content);
         setIsQuickTextLoaded(true);
+        if (isAndroidApp) {
+          const expiresAt = Number(localStorage.getItem('google_token_expires_at') || '0');
+          await syncQuickAccountingToWidget({
+            folderId,
+            folderName: activeFolderName,
+            fileId,
+            content,
+            accessToken: token,
+            expiresAt,
+            clearPending: false,
+          });
+        }
       } catch (e) {
         console.error('Failed to load quick expense text', e);
       }
@@ -165,13 +237,59 @@ export default function AccountingApp() {
     setIsQuickTextSaving(true);
     setQuickTextStatus('');
     try {
-      await saveQuickExpenseText(token, folderId, quickText);
+      const savedFileId = await saveQuickExpenseText(token, folderId, quickText);
+      if (isAndroidApp) {
+        const expiresAt = Number(localStorage.getItem('google_token_expires_at') || '0');
+        await syncQuickAccountingToWidget({
+          folderId,
+          folderName: activeFolderName,
+          fileId: savedFileId,
+          content: quickText,
+          accessToken: token,
+          expiresAt,
+          clearPending: true,
+        });
+      }
       setQuickTextStatus('已儲存！排程同步時會自動分類並寫入記帳本');
     } catch (e) {
       console.error(e);
       setQuickTextStatus('儲存失敗，請稍後重試');
     } finally {
       setIsQuickTextSaving(false);
+    }
+  };
+
+  const handlePinQuickTextWidget = async () => {
+    if (!isAndroidApp || !folderId || !token) return;
+    try {
+      let contentToSync = quickText;
+      let fileIdToSync = '';
+      if (!isQuickTextLoaded) {
+        const meta = await getQuickExpenseTextWithMeta(token, folderId);
+        contentToSync = meta.content;
+        fileIdToSync = meta.fileId;
+        setQuickText(meta.content);
+        setIsQuickTextLoaded(true);
+      }
+      const expiresAt = Number(localStorage.getItem('google_token_expires_at') || '0');
+      await syncQuickAccountingToWidget({
+        folderId,
+        folderName: activeFolderName,
+        fileId: fileIdToSync,
+        content: contentToSync,
+        accessToken: token,
+        expiresAt,
+        clearPending: false,
+      });
+      const res = await pinQuickAccountingWidget();
+      if (res.supported && res.requested) {
+        setQuickTextStatus('已送出桌面「文字快速記帳」小工具釘選請求！');
+      } else {
+        setQuickTextStatus('請長按手機桌面空白處 →「小工具」→ 拖曳「SyncApp 文字快速記帳」');
+      }
+    } catch (e) {
+      console.error('Failed to pin quick accounting widget', e);
+      setQuickTextStatus('請長按手機桌面空白處 →「小工具」→ 新增「SyncApp 文字快速記帳」');
     }
   };
 
@@ -816,16 +934,29 @@ export default function AccountingApp() {
                 <span style={{ fontSize: '0.8rem', color: quickTextStatus.includes('失敗') ? 'var(--danger)' : '#10b981' }}>
                   {quickTextStatus}
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleSaveQuickText}
-                  disabled={isQuickTextSaving}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 1rem' }}
-                >
-                  <Save size={16} />
-                  {isQuickTextSaving ? '儲存中...' : '儲存快速記帳文字檔'}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  {isAndroidApp && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={handlePinQuickTextWidget}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', border: '1px solid var(--border-color)' }}
+                    >
+                      <Pin size={15} />
+                      釘選到桌面
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleSaveQuickText}
+                    disabled={isQuickTextSaving}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 1rem' }}
+                  >
+                    <Save size={16} />
+                    {isQuickTextSaving ? '儲存中...' : '儲存快速記帳文字檔'}
+                  </button>
+                </div>
               </div>
             </div>
           )}

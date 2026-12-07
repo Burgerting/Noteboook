@@ -11,6 +11,7 @@ import {
   openAndroidOAuthBrowser,
   type NativeOAuthCallbackPayload,
 } from '../lib/nativeAuth';
+import { syncQuickAccountingAuth } from '../lib/quickAccountingWidget';
 
 export const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
@@ -97,7 +98,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionExpired(false);
       localStorage.setItem('google_token', newToken);
       const ttlMs = Math.max(60, (expiresInSec || 3600) - 180) * 1000;
-      localStorage.setItem('google_token_expires_at', String(Date.now() + ttlMs));
+      const expiresAt = Date.now() + ttlMs;
+      localStorage.setItem('google_token_expires_at', String(expiresAt));
+      syncQuickAccountingAuth(newToken, expiresAt);
 
       if (newToken !== 'mock-token') {
         fetch('https://www.googleapis.com/oauth2/v3/userinfo', {

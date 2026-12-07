@@ -66,6 +66,27 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".widget.QuickAccountingWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_accounting_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.eating.syncapp.ACTION_REFRESH_QUICK_ACCOUNTING" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_accounting_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".widget.QuickAccountingEditActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.SyncApp.FloatingOverlay"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
     </application>
 
     <!-- Permissions -->

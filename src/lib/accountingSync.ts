@@ -421,18 +421,27 @@ export async function saveChartOptions(token: string, folderId: string, options:
 
 const QUICK_TEXT_FILE_NAME = '快速記帳.txt';
 
-export async function getQuickExpenseText(token: string, folderId: string): Promise<string> {
+export async function getQuickExpenseTextWithMeta(
+  token: string,
+  folderId: string
+): Promise<{ fileId: string; content: string }> {
   const { file: fileInfo } = await resolveFileInSubpathOrRoot(
     token,
     folderId,
     DRIVE_PATHS.ACCOUNTING_QUICK_TEXT,
     QUICK_TEXT_FILE_NAME
   );
-  if (!fileInfo) return '';
-  return await readFileContent(token, fileInfo.id);
+  if (!fileInfo) return { fileId: '', content: '' };
+  const content = await readFileContent(token, fileInfo.id);
+  return { fileId: fileInfo.id, content };
 }
 
-export async function saveQuickExpenseText(token: string, folderId: string, content: string): Promise<void> {
+export async function getQuickExpenseText(token: string, folderId: string): Promise<string> {
+  const { content } = await getQuickExpenseTextWithMeta(token, folderId);
+  return content;
+}
+
+export async function saveQuickExpenseText(token: string, folderId: string, content: string): Promise<string> {
   const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
     token,
     folderId,
@@ -440,8 +449,10 @@ export async function saveQuickExpenseText(token: string, folderId: string, cont
     QUICK_TEXT_FILE_NAME
   );
   if (fileInfo) {
-    await updateFile(token, fileInfo.id, content, 'text/plain');
+    const updated = await updateFile(token, fileInfo.id, content, 'text/plain');
+    return updated.id || fileInfo.id;
   } else {
-    await createFile(token, targetFolderId, QUICK_TEXT_FILE_NAME, content, 'text/plain');
+    const created = await createFile(token, targetFolderId, QUICK_TEXT_FILE_NAME, content, 'text/plain');
+    return created.id;
   }
 }
