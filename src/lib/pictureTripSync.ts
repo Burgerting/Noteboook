@@ -1,4 +1,4 @@
-import { listFilesInFolder, readFileContent, createFile, updateFile } from './drive';
+import { readFileContent, createFile, updateFile, resolveFileInSubpathOrRoot, DRIVE_PATHS } from './drive';
 import type { TravelExpense } from './travelSync';
 
 export interface PictureTripMeta {
@@ -129,8 +129,7 @@ export async function loadPictureTrips(
   folderId: string
 ): Promise<{ trips: PictureTrip[]; offline: boolean }> {
   try {
-    const files = await listFilesInFolder(token, folderId);
-    const fileInfo = files.find((f) => f.name === FILE_NAME);
+    const { file: fileInfo } = await resolveFileInSubpathOrRoot(token, folderId, DRIVE_PATHS.TRAVEL_TRIPS, FILE_NAME);
 
     let trips: PictureTrip[] = [];
     if (fileInfo) {
@@ -168,13 +167,12 @@ export async function savePictureTrips(
   trips: PictureTrip[]
 ): Promise<void> {
   const payload = JSON.stringify(trips, null, 2);
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find((f) => f.name === FILE_NAME);
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(token, folderId, DRIVE_PATHS.TRAVEL_TRIPS, FILE_NAME);
 
   if (fileInfo) {
     await updateFile(token, fileInfo.id, payload, 'application/json');
   } else {
-    await createFile(token, folderId, FILE_NAME, payload, 'application/json');
+    await createFile(token, targetFolderId, FILE_NAME, payload, 'application/json');
   }
 
   writeCache(folderId, trips);

@@ -1,4 +1,4 @@
-import { listFilesInFolder, readFileContent, createFile, updateFile } from './drive';
+import { readFileContent, createFile, updateFile, resolveFileInSubpathOrRoot, DRIVE_PATHS } from './drive';
 
 export interface FoodPlace {
   id: string;
@@ -22,8 +22,12 @@ export async function syncFoodLists(
   folderId: string,
   localLists: FoodList[]
 ): Promise<FoodList[]> {
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === FOOD_LISTS_FILE_NAME);
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.FOOD_LISTS,
+    FOOD_LISTS_FILE_NAME
+  );
   
   let remoteLists: FoodList[] = [];
   
@@ -60,7 +64,7 @@ export async function syncFoodLists(
     if (fileInfo) {
       await updateFile(token, fileInfo.id, mergedJson, 'application/json');
     } else {
-      await createFile(token, folderId, FOOD_LISTS_FILE_NAME, mergedJson, 'application/json');
+      await createFile(token, targetFolderId, FOOD_LISTS_FILE_NAME, mergedJson, 'application/json');
     }
   }
 

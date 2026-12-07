@@ -21,7 +21,9 @@ function MainApp() {
     setActiveFolderId, 
     addSharedFolder, 
     renameSharedFolder, 
-    removeSharedFolder
+    removeSharedFolder,
+    sessionExpired,
+    reauthenticate,
   } = useAuth();
   
   const location = useLocation();
@@ -219,6 +221,26 @@ function MainApp() {
 
         {/* App Content */}
         <div className={`app-content ${activeApp === 'travel' ? 'travel-mode' : ''}`}>
+          {sessionExpired && (
+            <div style={{
+              marginBottom: '1rem',
+              padding: '0.75rem 1rem',
+              borderRadius: '0.5rem',
+              backgroundColor: 'rgba(245, 158, 11, 0.16)',
+              border: '1px solid rgba(245, 158, 11, 0.45)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.75rem',
+              flexWrap: 'wrap',
+              fontSize: '0.88rem',
+            }}>
+              <span>Google 授權已逾時，點擊可立即無縫續期（保留目前頁面與空間，不需登出重進）</span>
+              <button type="button" className="btn btn-primary" style={{ padding: '0.35rem 0.85rem', fontSize: '0.82rem' }} onClick={() => reauthenticate()}>
+                立即續期
+              </button>
+            </div>
+          )}
           {activeApp === 'notes' ? (
             <NotesApp key={activeFolderId} />
           ) : activeApp === 'accounting' ? (

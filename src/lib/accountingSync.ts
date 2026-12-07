@@ -1,4 +1,11 @@
-import { listFilesInFolder, readFileContent, createFile, updateFile } from './drive';
+import {
+  readFileContent,
+  createFile,
+  updateFile,
+  resolveFileInSubpathOrRoot,
+  listFilesInSubpathWithFallback,
+  DRIVE_PATHS,
+} from './drive';
 
 export interface AccountingRecord {
   id: string; // Unique ID, e.g., uuid or timestamp + random
@@ -35,8 +42,12 @@ export async function syncAllAccountingRecords(
   folderId: string,
   localRecords: AccountingRecord[] = []
 ): Promise<AccountingRecord[]> {
-  const files = await listFilesInFolder(token, folderId);
-  const accountingFiles = files.filter(f => f.name.endsWith('-accounting.json'));
+  const { files: accountingFiles } = await listFilesInSubpathWithFallback(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_MONTHLY,
+    f => f.name.endsWith('-accounting.json')
+  );
 
   const fileContents = await Promise.all(
     accountingFiles.map(async (fileInfo) => {
@@ -88,14 +99,18 @@ export async function saveMonthAccountingRecords(
   recordsForThisMonth: AccountingRecord[]
 ) {
   const monthFileName = `${yearMonth}-accounting.json`;
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === monthFileName);
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_MONTHLY,
+    monthFileName
+  );
   const jsonStr = JSON.stringify(recordsForThisMonth, null, 2);
 
   if (fileInfo) {
     await updateFile(token, fileInfo.id, jsonStr, 'application/json');
   } else {
-    await createFile(token, folderId, monthFileName, jsonStr, 'application/json');
+    await createFile(token, targetFolderId, monthFileName, jsonStr, 'application/json');
   }
 }
 
@@ -107,8 +122,12 @@ export async function syncAccountingRecords(
   localRecords: AccountingRecord[]
 ): Promise<AccountingRecord[]> {
   
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === monthFileName);
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_MONTHLY,
+    monthFileName
+  );
   
   let remoteRecords: AccountingRecord[] = [];
   
@@ -151,7 +170,7 @@ export async function syncAccountingRecords(
     if (fileInfo) {
       await updateFile(token, fileInfo.id, mergedJson, 'application/json');
     } else {
-      await createFile(token, folderId, monthFileName, mergedJson, 'application/json');
+      await createFile(token, targetFolderId, monthFileName, mergedJson, 'application/json');
     }
   }
 
@@ -171,8 +190,12 @@ export interface FixedExpense {
 }
 
 export async function getFixedExpenses(token: string, folderId: string): Promise<FixedExpense[]> {
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === 'fixed_expenses.json');
+  const { file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_SETTINGS,
+    'fixed_expenses.json'
+  );
   
   if (fileInfo) {
     const content = await readFileContent(token, fileInfo.id);
@@ -187,14 +210,18 @@ export async function getFixedExpenses(token: string, folderId: string): Promise
 }
 
 export async function saveFixedExpenses(token: string, folderId: string, expenses: FixedExpense[]): Promise<void> {
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === 'fixed_expenses.json');
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_SETTINGS,
+    'fixed_expenses.json'
+  );
   const jsonContent = JSON.stringify(expenses, null, 2);
   
   if (fileInfo) {
     await updateFile(token, fileInfo.id, jsonContent, 'application/json');
   } else {
-    await createFile(token, folderId, 'fixed_expenses.json', jsonContent, 'application/json');
+    await createFile(token, targetFolderId, 'fixed_expenses.json', jsonContent, 'application/json');
   }
 }
 
@@ -210,8 +237,12 @@ export interface Installment {
 }
 
 export async function getInstallments(token: string, folderId: string): Promise<Installment[]> {
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === 'installments.json');
+  const { file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_SETTINGS,
+    'installments.json'
+  );
   
   if (fileInfo) {
     const content = await readFileContent(token, fileInfo.id);
@@ -226,14 +257,18 @@ export async function getInstallments(token: string, folderId: string): Promise<
 }
 
 export async function saveInstallments(token: string, folderId: string, installments: Installment[]): Promise<void> {
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === 'installments.json');
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_SETTINGS,
+    'installments.json'
+  );
   const jsonContent = JSON.stringify(installments, null, 2);
   
   if (fileInfo) {
     await updateFile(token, fileInfo.id, jsonContent, 'application/json');
   } else {
-    await createFile(token, folderId, 'installments.json', jsonContent, 'application/json');
+    await createFile(token, targetFolderId, 'installments.json', jsonContent, 'application/json');
   }
 }
 
@@ -272,8 +307,12 @@ export async function syncCreditCards(
 ): Promise<CreditCardRecord[]> {
   
   const fileName = 'credit_cards.json';
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === fileName);
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_CARDS,
+    fileName
+  );
   
   let remoteRecords: CreditCardRecord[] = [];
   
@@ -315,7 +354,7 @@ export async function syncCreditCards(
     if (fileInfo) {
       await updateFile(token, fileInfo.id, mergedJson, 'application/json');
     } else {
-      await createFile(token, folderId, fileName, mergedJson, 'application/json');
+      await createFile(token, targetFolderId, fileName, mergedJson, 'application/json');
     }
   }
 
@@ -329,8 +368,12 @@ export async function getChartOptions(token: string, folderId: string): Promise<
     { id: 'def-3', keyword: '小孩', matchType: 'category', enabled: true }
   ];
 
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === 'chart_options.json');
+  const { file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_SETTINGS,
+    'chart_options.json'
+  );
   if (!fileInfo) return defaultOptions;
   
   const content = await readFileContent(token, fileInfo.id);
@@ -356,12 +399,43 @@ export async function getChartOptions(token: string, folderId: string): Promise<
 
 export async function saveChartOptions(token: string, folderId: string, options: ChartOption[]) {
   const fileName = 'chart_options.json';
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === fileName);
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_SETTINGS,
+    fileName
+  );
   const jsonStr = JSON.stringify(options, null, 2);
   if (fileInfo) {
     await updateFile(token, fileInfo.id, jsonStr, 'application/json');
   } else {
-    await createFile(token, folderId, fileName, jsonStr, 'application/json');
+    await createFile(token, targetFolderId, fileName, jsonStr, 'application/json');
+  }
+}
+
+const QUICK_TEXT_FILE_NAME = '快速記帳.txt';
+
+export async function getQuickExpenseText(token: string, folderId: string): Promise<string> {
+  const { file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_QUICK_TEXT,
+    QUICK_TEXT_FILE_NAME
+  );
+  if (!fileInfo) return '';
+  return await readFileContent(token, fileInfo.id);
+}
+
+export async function saveQuickExpenseText(token: string, folderId: string, content: string): Promise<void> {
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_QUICK_TEXT,
+    QUICK_TEXT_FILE_NAME
+  );
+  if (fileInfo) {
+    await updateFile(token, fileInfo.id, content, 'text/plain');
+  } else {
+    await createFile(token, targetFolderId, QUICK_TEXT_FILE_NAME, content, 'text/plain');
   }
 }

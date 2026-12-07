@@ -1,12 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { syncAllAccountingRecords, saveMonthAccountingRecords, getFixedExpenses, getInstallments, getChartOptions, saveChartOptions } from '../../lib/accountingSync';
+import { syncAllAccountingRecords, saveMonthAccountingRecords, getFixedExpenses, getInstallments, getChartOptions, saveChartOptions, getQuickExpenseText, saveQuickExpenseText } from '../../lib/accountingSync';
 import type { ChartOption } from '../../lib/accountingSync';
 import EditRecordModal from './EditRecordModal';
 import type { FixedExpense, Installment } from '../../lib/accountingSync';
 import type { AccountingRecord } from '../../lib/accountingSync';
 import { PieChart as RePieChart, Pie, Cell, Tooltip as PieTooltip, ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, Tooltip as LineTooltip } from 'recharts';
-import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, FilterX, Plus, Settings, Edit2 } from 'lucide-react';
+import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, FilterX, Plus, Settings, Edit2, Save, FileText } from 'lucide-react';
 import FixedExpensesModal from './FixedExpensesModal';
 import InstallmentsModal from './InstallmentsModal';
 import CreditCardTab from './CreditCardTab';
@@ -33,6 +33,12 @@ export default function AccountingApp() {
   const [isFixedExpensesModalOpen, setIsFixedExpensesModalOpen] = useState(false);
   const [isInstallmentsModalOpen, setIsInstallmentsModalOpen] = useState(false);
   const [isFormExpanded, setIsFormExpanded] = useState(false);
+  const [isQuickTextExpanded, setIsQuickTextExpanded] = useState(false);
+  const [quickText, setQuickText] = useState('');
+  const [isQuickTextLoaded, setIsQuickTextLoaded] = useState(false);
+  const [isQuickTextSaving, setIsQuickTextSaving] = useState(false);
+  const [quickTextStatus, setQuickTextStatus] = useState('');
+  const lastSyncAtRef = useRef<number>(0);
   
   // Form State
   const [amount, setAmount] = useState('');
@@ -66,9 +72,9 @@ export default function AccountingApp() {
     });
   };
 
-  const loadData = async () => {
+  const loadData = async (silent = false) => {
     if (!token || !folderId) return;
-    setIsLoading(true);
+    if (!silent) setIsLoading(true);
     try {
       const syncedRecords = await syncAllAccountingRecords(token, folderId, records);
       setRecords(syncedRecords);
@@ -78,19 +84,61 @@ export default function AccountingApp() {
       setInstallments(insts);
       const options = await getChartOptions(token, folderId);
       setChartOptions(options);
+      lastSyncAtRef.current = Date.now();
     } catch (e) {
       console.error(e);
-      alert('同步資料失敗');
+      if (!silent) alert('同步資料失敗');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     setRecords([]);
     setExpandedRecordIds(new Set());
+    setIsQuickTextLoaded(false);
+    setQuickTextStatus('');
     loadData();
   }, [folderId]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastSyncAtRef.current > 60_000) {
+        loadData(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [token, folderId]);
+
+  const handleToggleQuickText = async () => {
+    const next = !isQuickTextExpanded;
+    setIsQuickTextExpanded(next);
+    if (next && !isQuickTextLoaded && token && folderId) {
+      try {
+        const txt = await getQuickExpenseText(token, folderId);
+        setQuickText(txt);
+        setIsQuickTextLoaded(true);
+      } catch (e) {
+        console.error('Failed to load quick expense text', e);
+      }
+    }
+  };
+
+  const handleSaveQuickText = async () => {
+    if (!token || !folderId) return;
+    setIsQuickTextSaving(true);
+    setQuickTextStatus('');
+    try {
+      await saveQuickExpenseText(token, folderId, quickText);
+      setQuickTextStatus('已儲存！排程同步時會自動分類並寫入記帳本');
+    } catch (e) {
+      console.error(e);
+      setQuickTextStatus('儲存失敗，請稍後重試');
+    } finally {
+      setIsQuickTextSaving(false);
+    }
+  };
 
   useEffect(() => {
     setExpandedRecordIds(new Set());
@@ -556,7 +604,7 @@ export default function AccountingApp() {
                 </button>
               </div>
             </div>
-            <button className="btn btn-ghost" onClick={loadData} disabled={isLoading} style={{ marginTop: '1rem' }}>
+            <button className="btn btn-ghost" onClick={() => loadData(false)} disabled={isLoading} style={{ marginTop: '1rem' }}>
               <RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />
               {isLoading ? '同步中...' : 'Sync (讀取全部帳本)'}
             </button>
@@ -627,6 +675,50 @@ export default function AccountingApp() {
           <input type="text" className="input-field" placeholder="備註 (選填)" value={note} onChange={e => setNote(e.target.value)} />
           <button type="submit" className="btn btn-primary"><Plus size={18}/> 新增</button>
             </form>
+          )}
+        </div>
+
+        {/* Quick Text Expense Editor */}
+        <div className="glass-panel" style={{ padding: '1rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
+            onClick={handleToggleQuickText}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              {isQuickTextExpanded ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
+              <FileText size={18} color="var(--accent-primary)" />
+              <h3 style={{ margin: 0, fontSize: '1rem' }}>文字快速記帳（記帳本/快速記帳/快速記帳.txt）</h3>
+            </div>
+          </div>
+          {isQuickTextExpanded && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                日期寫一次即可（例：<code>2026/12/7 肯德基 50元, 模型 100元, 尿布 200元</code>，或日期行下逐行輸入品項＋金額；可用 <code>@Lily</code> 標記成員）。NAS 每日同步時會自動分類入帳並防重複。
+              </div>
+              <textarea
+                rows={6}
+                className="input-field"
+                value={quickText}
+                onChange={e => setQuickText(e.target.value)}
+                placeholder={'2026/12/7 肯德基 50元, 模型 100元, 尿布 200元\n2026/12/8\n早餐 65元\n加油 110元'}
+                style={{ fontFamily: 'monospace', fontSize: '0.88rem', lineHeight: 1.5, resize: 'vertical' }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.8rem', color: quickTextStatus.includes('失敗') ? 'var(--danger)' : '#10b981' }}>
+                  {quickTextStatus}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleSaveQuickText}
+                  disabled={isQuickTextSaving}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 1rem' }}
+                >
+                  <Save size={16} />
+                  {isQuickTextSaving ? '儲存中...' : '儲存快速記帳文字檔'}
+                </button>
+              </div>
+            </div>
           )}
         </div>
 

@@ -1,4 +1,12 @@
-import { listFilesInFolder, readFileContent, createFile, updateFile, deleteFile } from './drive';
+import {
+  readFileContent,
+  createFile,
+  updateFile,
+  deleteFile,
+  ensureFolderPath,
+  listFilesInSubpathWithFallback,
+  DRIVE_PATHS,
+} from './drive';
 import { diff_match_patch } from 'diff-match-patch';
 
 const dmp = new diff_match_patch();
@@ -10,13 +18,15 @@ export interface NoteItem {
   modifiedTime: string;
 }
 
-// 1. Fetch all text/markdown files in the folder (as note list)
+// 1. Fetch all text/markdown files in the folder (prefers 記事本/ subfolder, falls back to root)
 export async function getNotesList(token: string, folderId: string): Promise<NoteItem[]> {
-  const files = await listFilesInFolder(token, folderId);
-  // Filter for plain text or markdown (or html if we use html)
-  // For simplicity, let's say all files except the JSON accounting files are notes
-  const noteFiles = files.filter(f => !f.name.endsWith('.json') && f.mimeType !== 'application/vnd.google-apps.folder');
-  
+  const { files: noteFiles } = await listFilesInSubpathWithFallback(
+    token,
+    folderId,
+    DRIVE_PATHS.NOTES,
+    f => !f.name.endsWith('.json') && !f.name.endsWith('.txt')
+  );
+
   return noteFiles.map(f => ({
     id: f.id,
     name: f.name.replace('.md', ''),
@@ -29,9 +39,10 @@ export async function getNoteContent(token: string, fileId: string): Promise<str
   return await readFileContent(token, fileId);
 }
 
-// 3. Create a new note
+// 3. Create a new note inside 記事本/ subfolder
 export async function createNote(token: string, folderId: string, title: string, content: string = ''): Promise<NoteItem> {
-  const file = await createFile(token, folderId, `${title}.md`, content, 'text/markdown');
+  const targetFolderId = await ensureFolderPath(token, folderId, DRIVE_PATHS.NOTES);
+  const file = await createFile(token, targetFolderId, `${title}.md`, content, 'text/markdown');
   return {
     id: file.id,
     name: title,

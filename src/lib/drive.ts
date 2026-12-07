@@ -1,6 +1,30 @@
 export const DRIVE_API_URL = 'https://www.googleapis.com/drive/v3/files';
 export const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 
+export const DRIVE_PATHS = {
+  NOTES: ['記事本'],
+  ACCOUNTING_MONTHLY: ['記帳本', '每月收支'],
+  ACCOUNTING_CARDS: ['記帳本', '信用卡'],
+  ACCOUNTING_SETTINGS: ['記帳本', '固定支出與設定'],
+  ACCOUNTING_QUICK_TEXT: ['記帳本', '快速記帳'],
+  TRAVEL_TRIPS: ['旅遊', '行程資料'],
+  TRAVEL_TEMPLATES: ['旅遊', '清單範本'],
+  FOOD_LISTS: ['吃甚麼', '餐廳清單'],
+} as const;
+
+let tokenRefresher: (() => Promise<string | null>) | null = null;
+let inflightRefresh: Promise<string | null> | null = null;
+const folderPathCache = new Map<string, string>();
+const inflightFolderCreation = new Map<string, Promise<string>>();
+
+export function setDriveTokenRefresher(fn: (() => Promise<string | null>) | null) {
+  tokenRefresher = fn;
+}
+
+export function clearDriveFolderCache() {
+  folderPathCache.clear();
+}
+
 export interface DriveFile {
   id: string;
   name: string;
@@ -62,13 +86,24 @@ function saveMockFiles(files: MockFile[]) {
   localStorage.setItem('mock_drive_files', JSON.stringify(files));
 }
 
-// Helper to make authenticated requests
-async function fetchWithAuth(url: string, token: string, options: RequestInit = {}) {
+// Helper to make authenticated requests with silent 401 token refresh + retry
+async function fetchWithAuth(url: string, token: string, options: RequestInit = {}, hasRetried = false): Promise<Response> {
   const headers = new Headers(options.headers || {});
   headers.set('Authorization', `Bearer ${token}`);
   
   const response = await fetch(url, { ...options, headers });
   if (!response.ok) {
+    if (response.status === 401 && !hasRetried && tokenRefresher && token !== 'mock-token') {
+      if (!inflightRefresh) {
+        inflightRefresh = tokenRefresher().finally(() => {
+          inflightRefresh = null;
+        });
+      }
+      const refreshedToken = await inflightRefresh;
+      if (refreshedToken) {
+        return fetchWithAuth(url, refreshedToken, options, true);
+      }
+    }
     if (response.status === 401) {
       throw new Error('UNAUTHORIZED');
     }
@@ -93,11 +128,119 @@ export async function listFilesInFolder(token: string, folderId: string): Promis
   }
 
   const query = `'${folderId}' in parents and trashed = false`;
-  const url = `${DRIVE_API_URL}?q=${encodeURIComponent(query)}&fields=files(id,name,mimeType,modifiedTime)&orderBy=modifiedTime desc`;
+  const url = `${DRIVE_API_URL}?q=${encodeURIComponent(query)}&pageSize=1000&fields=files(id,name,mimeType,modifiedTime)&orderBy=modifiedTime desc&supportsAllDrives=true&includeItemsFromAllDrives=true`;
   
   const response = await fetchWithAuth(url, token);
   const data = await response.json();
   return data.files || [];
+}
+
+export async function ensureFolderPath(
+  token: string,
+  rootFolderId: string,
+  segments: readonly string[]
+): Promise<string> {
+  if (token === 'mock-token' || segments.length === 0) {
+    return rootFolderId;
+  }
+
+  let currentParentId = rootFolderId;
+  let pathKey = rootFolderId;
+
+  for (const segment of segments) {
+    pathKey = `${pathKey}/${segment}`;
+    const cached = folderPathCache.get(pathKey);
+    if (cached) {
+      currentParentId = cached;
+      continue;
+    }
+
+    const inflight = inflightFolderCreation.get(pathKey);
+    if (inflight) {
+      currentParentId = await inflight;
+      continue;
+    }
+
+    const promise = (async () => {
+      const escapedName = segment.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const q = `'${currentParentId}' in parents and name = '${escapedName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+      const findUrl = `${DRIVE_API_URL}?q=${encodeURIComponent(q)}&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+      const findRes = await fetchWithAuth(findUrl, token);
+      const findData = await findRes.json();
+      if (findData.files && findData.files.length > 0) {
+        const fid = findData.files[0].id as string;
+        folderPathCache.set(pathKey, fid);
+        return fid;
+      }
+
+      const createRes = await fetchWithAuth(
+        `${DRIVE_API_URL}?supportsAllDrives=true`,
+        token,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: segment,
+            parents: [currentParentId],
+            mimeType: 'application/vnd.google-apps.folder',
+          }),
+        }
+      );
+      const created = await createRes.json();
+      const createdId = created.id as string;
+      folderPathCache.set(pathKey, createdId);
+      return createdId;
+    })().finally(() => {
+      inflightFolderCreation.delete(pathKey);
+    });
+
+    inflightFolderCreation.set(pathKey, promise);
+    currentParentId = await promise;
+  }
+
+  return currentParentId;
+}
+
+export async function resolveFileInSubpathOrRoot(
+  token: string,
+  rootFolderId: string,
+  segments: readonly string[],
+  fileName: string
+): Promise<{ targetFolderId: string; file: DriveFile | undefined }> {
+  const subFolderId = await ensureFolderPath(token, rootFolderId, segments);
+  const subFiles = await listFilesInFolder(token, subFolderId);
+  const inSub = subFiles.find(f => f.name === fileName && f.mimeType !== 'application/vnd.google-apps.folder');
+  if (inSub) {
+    return { targetFolderId: subFolderId, file: inSub };
+  }
+  if (subFolderId !== rootFolderId) {
+    const rootFiles = await listFilesInFolder(token, rootFolderId);
+    const inRoot = rootFiles.find(f => f.name === fileName && f.mimeType !== 'application/vnd.google-apps.folder');
+    if (inRoot) {
+      return { targetFolderId: rootFolderId, file: inRoot };
+    }
+  }
+  return { targetFolderId: subFolderId, file: undefined };
+}
+
+export async function listFilesInSubpathWithFallback(
+  token: string,
+  rootFolderId: string,
+  segments: readonly string[],
+  predicate: (f: DriveFile) => boolean
+): Promise<{ targetFolderId: string; files: DriveFile[] }> {
+  const subFolderId = await ensureFolderPath(token, rootFolderId, segments);
+  const subFiles = (await listFilesInFolder(token, subFolderId)).filter(
+    f => f.mimeType !== 'application/vnd.google-apps.folder' && predicate(f)
+  );
+  if (subFolderId === rootFolderId) {
+    return { targetFolderId: subFolderId, files: subFiles };
+  }
+  const seenNames = new Set(subFiles.map(f => f.name));
+  const rootFiles = (await listFilesInFolder(token, rootFolderId)).filter(
+    f => f.mimeType !== 'application/vnd.google-apps.folder' && predicate(f) && !seenNames.has(f.name)
+  );
+  return { targetFolderId: subFolderId, files: [...subFiles, ...rootFiles] };
 }
 
 // 2. Read file content (JSON or Text)

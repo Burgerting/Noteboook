@@ -1,6 +1,14 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { googleLogout } from '@react-oauth/google';
+import { setDriveTokenRefresher, clearDriveFolderCache } from '../lib/drive';
+
+export const GOOGLE_CLIENT_ID =
+  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+  '255469969680-ml7tkfnvm9acks5eto81c96i553n450b.apps.googleusercontent.com';
+
+export const GOOGLE_OAUTH_SCOPES =
+  'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
 
 export interface SharedFolder {
   id: string;
@@ -19,13 +27,16 @@ interface AuthContextType {
   personalFolderId: string | null;
   sharedFolders: SharedFolder[];
   activeFolderId: string | null; // Currently selected notebook
-  
-  setToken: (token: string | null) => void;
+  sessionExpired: boolean;
+
+  setToken: (token: string | null, expiresInSec?: number) => void;
   setPersonalFolderId: (id: string | null) => void;
   setActiveFolderId: (id: string | null) => void;
   addSharedFolder: (id: string, originalName: string) => void;
   renameSharedFolder: (id: string, newName: string) => void;
   removeSharedFolder: (id: string) => void;
+  refreshTokenSilently: () => Promise<string | null>;
+  reauthenticate: () => Promise<string | null>;
   logout: () => void;
 }
 
@@ -37,78 +48,166 @@ const normalizeDisplayName = (name: string): string => {
 };
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setTokenState] = useState<string | null>(null);
-  const [userInfo, setUserInfoState] = useState<UserInfo | null>(null);
-  const [personalFolderId, setPersonalFolderIdState] = useState<string | null>(null);
-  const [activeFolderId, setActiveFolderIdState] = useState<string | null>(null);
-  const [sharedFolders, setSharedFoldersState] = useState<SharedFolder[]>([]);
-
-  // Load state from localStorage on mount
-  useEffect(() => {
-    const savedToken = localStorage.getItem('google_token');
-    const savedUserInfo = localStorage.getItem('google_user_info');
-    const savedPersonal = localStorage.getItem('personal_folder_id');
-    const savedActive = localStorage.getItem('active_folder_id');
-    const savedShared = localStorage.getItem('shared_folders');
-
-    if (savedToken) setTokenState(savedToken);
-    if (savedUserInfo) {
-      try {
-        const parsed = JSON.parse(savedUserInfo);
-        if (parsed && typeof parsed.name === 'string') {
-          const normalizedName = normalizeDisplayName(parsed.name);
-          const normalizedUser = { ...parsed, name: normalizedName };
-          setUserInfoState(normalizedUser);
-          if (normalizedName !== parsed.name) {
-            localStorage.setItem('google_user_info', JSON.stringify(normalizedUser));
-          }
-        } else {
-          setUserInfoState(parsed);
-        }
-      } catch (e) {
-        console.error('Failed to parse user info', e);
+  const [token, setTokenState] = useState<string | null>(() => localStorage.getItem('google_token'));
+  const [userInfo, setUserInfoState] = useState<UserInfo | null>(() => {
+    const saved = localStorage.getItem('google_user_info');
+    if (!saved) return null;
+    try {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed.name === 'string') {
+        const normalizedName = normalizeDisplayName(parsed.name);
+        return { ...parsed, name: normalizedName };
       }
+      return parsed;
+    } catch {
+      return null;
     }
-    if (savedPersonal) setPersonalFolderIdState(savedPersonal);
-    if (savedActive) setActiveFolderIdState(savedActive);
-    if (savedShared) {
-      try {
-        setSharedFoldersState(JSON.parse(savedShared));
-      } catch (e) {
-        console.error('Failed to parse shared folders', e);
+  });
+  const [personalFolderId, setPersonalFolderIdState] = useState<string | null>(() => localStorage.getItem('personal_folder_id'));
+  const [activeFolderId, setActiveFolderIdState] = useState<string | null>(() => localStorage.getItem('active_folder_id'));
+  const [sharedFolders, setSharedFoldersState] = useState<SharedFolder[]>(() => {
+    const saved = localStorage.getItem('shared_folders');
+    if (!saved) return [];
+    try {
+      return JSON.parse(saved);
+    } catch {
+      return [];
+    }
+  });
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  const tokenRef = useRef<string | null>(token);
+  tokenRef.current = token;
+  const userInfoRef = useRef<UserInfo | null>(userInfo);
+  userInfoRef.current = userInfo;
+
+  const setToken = useCallback((newToken: string | null, expiresInSec?: number) => {
+    setTokenState(newToken);
+    tokenRef.current = newToken;
+    if (newToken) {
+      setSessionExpired(false);
+      localStorage.setItem('google_token', newToken);
+      const ttlMs = Math.max(60, (expiresInSec || 3600) - 180) * 1000;
+      localStorage.setItem('google_token_expires_at', String(Date.now() + ttlMs));
+
+      if (newToken !== 'mock-token') {
+        fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${newToken}` }
+        })
+          .then(res => res.json())
+          .then(data => {
+            if (data && data.name && data.email) {
+              const user = { name: normalizeDisplayName(data.name), email: data.email };
+              setUserInfoState(user);
+              userInfoRef.current = user;
+              localStorage.setItem('google_user_info', JSON.stringify(user));
+              localStorage.setItem('google_login_hint', data.email);
+            }
+          })
+          .catch(err => console.error('Failed to fetch user info', err));
       }
+    } else {
+      localStorage.removeItem('google_token');
+      localStorage.removeItem('google_token_expires_at');
+      localStorage.removeItem('google_user_info');
+      setUserInfoState(null);
+      userInfoRef.current = null;
+      clearDriveFolderCache();
     }
   }, []);
 
-  const setToken = (newToken: string | null) => {
-    setTokenState(newToken);
-    if (newToken) {
-      localStorage.setItem('google_token', newToken);
-      // Fetch user info when token is set
-      fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: `Bearer ${newToken}` }
-      })
-      .then(res => res.json())
-      .then(data => {
-        if (data && data.name && data.email) {
-          const user = { name: normalizeDisplayName(data.name), email: data.email };
-          setUserInfoState(user);
-          localStorage.setItem('google_user_info', JSON.stringify(user));
-        }
-      })
-      .catch(err => console.error('Failed to fetch user info', err));
-    } else {
-      localStorage.removeItem('google_token');
-      localStorage.removeItem('google_user_info');
-      setUserInfoState(null);
-    }
-  };
+  const requestAccessToken = useCallback((promptMode: '' | 'consent' | 'select_account'): Promise<string | null> => {
+    return new Promise((resolve) => {
+      const oauth2 = (window as any)?.google?.accounts?.oauth2;
+      if (!oauth2?.initTokenClient) {
+        if (promptMode === '') setSessionExpired(true);
+        resolve(null);
+        return;
+      }
+
+      let settled = false;
+      const done = (val: string | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+
+      const timeoutId = window.setTimeout(() => {
+        if (promptMode === '') setSessionExpired(true);
+        done(null);
+      }, promptMode === '' ? 10000 : 60000);
+
+      try {
+        const hint = userInfoRef.current?.email || localStorage.getItem('google_login_hint') || undefined;
+        const client = oauth2.initTokenClient({
+          client_id: GOOGLE_CLIENT_ID,
+          scope: GOOGLE_OAUTH_SCOPES,
+          hint,
+          callback: (resp: any) => {
+            window.clearTimeout(timeoutId);
+            if (resp && resp.access_token) {
+              const expSec = Number(resp.expires_in) || 3600;
+              setToken(resp.access_token, expSec);
+              done(resp.access_token);
+            } else {
+              if (promptMode === '') setSessionExpired(true);
+              done(null);
+            }
+          },
+          error_callback: () => {
+            window.clearTimeout(timeoutId);
+            if (promptMode === '') setSessionExpired(true);
+            done(null);
+          },
+        });
+        client.requestAccessToken({ prompt: promptMode });
+      } catch (err) {
+        window.clearTimeout(timeoutId);
+        console.error('OAuth refresh failed', err);
+        if (promptMode === '') setSessionExpired(true);
+        done(null);
+      }
+    });
+  }, [setToken]);
+
+  const refreshTokenSilently = useCallback(() => requestAccessToken(''), [requestAccessToken]);
+  const reauthenticate = useCallback(() => requestAccessToken('select_account'), [requestAccessToken]);
+
+  useEffect(() => {
+    setDriveTokenRefresher(() => refreshTokenSilently());
+    return () => setDriveTokenRefresher(null);
+  }, [refreshTokenSilently]);
+
+  // Proactively check token expiry on mount, foreground return, and every 45 minutes
+  useEffect(() => {
+    const checkAndRefresh = () => {
+      const cur = tokenRef.current;
+      if (!cur || cur === 'mock-token') return;
+      const expRaw = localStorage.getItem('google_token_expires_at');
+      const expAt = expRaw ? Number(expRaw) : 0;
+      if (!expAt || Date.now() >= expAt - 5 * 60 * 1000) {
+        refreshTokenSilently();
+      }
+    };
+
+    checkAndRefresh();
+    const intervalId = window.setInterval(checkAndRefresh, 45 * 60 * 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkAndRefresh();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [refreshTokenSilently]);
 
   const setPersonalFolderId = (id: string | null) => {
     setPersonalFolderIdState(id);
     if (id) {
       localStorage.setItem('personal_folder_id', id);
-      // Auto-select personal folder if no active folder is set
       if (!activeFolderId) setActiveFolderId(id);
     } else {
       localStorage.removeItem('personal_folder_id');
@@ -131,7 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem('shared_folders', JSON.stringify(newList));
       return newList;
     });
-    setActiveFolderId(id); // Auto-switch to newly added folder
+    setActiveFolderId(id);
   };
 
   const renameSharedFolder = (id: string, newName: string) => {
@@ -149,7 +248,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return newList;
     });
     if (activeFolderId === id) {
-      setActiveFolderId(personalFolderId); // Fallback to personal
+      setActiveFolderId(personalFolderId);
     }
   };
 
@@ -158,29 +257,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setPersonalFolderId(null);
     setActiveFolderId(null);
-    
-    // We explicitly only remove session-related data, 
-    // keeping shared_folders and encrypted_national_id intact.
+    clearDriveFolderCache();
     localStorage.removeItem('google_token');
+    localStorage.removeItem('google_token_expires_at');
     localStorage.removeItem('google_user_info');
     localStorage.removeItem('personal_folder_id');
     localStorage.removeItem('active_folder_id');
   };
 
   return (
-    <AuthContext.Provider value={{ 
-      token, 
+    <AuthContext.Provider value={{
+      token,
       userInfo,
-      personalFolderId, 
-      sharedFolders, 
+      personalFolderId,
+      sharedFolders,
       activeFolderId,
-      setToken, 
+      sessionExpired,
+      setToken,
       setPersonalFolderId,
       setActiveFolderId,
       addSharedFolder,
       renameSharedFolder,
       removeSharedFolder,
-      logout 
+      refreshTokenSilently,
+      reauthenticate,
+      logout,
     }}>
       {children}
     </AuthContext.Provider>

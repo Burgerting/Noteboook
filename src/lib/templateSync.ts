@@ -1,4 +1,4 @@
-import { listFilesInFolder, readFileContent, createFile, updateFile } from './drive';
+import { readFileContent, createFile, updateFile, resolveFileInSubpathOrRoot, DRIVE_PATHS } from './drive';
 
 export interface ChecklistTemplate {
   id: string;
@@ -15,8 +15,12 @@ export async function syncTemplates(
   folderId: string,
   localTemplates: ChecklistTemplate[]
 ): Promise<ChecklistTemplate[]> {
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === TEMPLATES_FILE_NAME);
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.TRAVEL_TEMPLATES,
+    TEMPLATES_FILE_NAME
+  );
   
   let remoteTemplates: ChecklistTemplate[] = [];
   
@@ -53,7 +57,7 @@ export async function syncTemplates(
     if (fileInfo) {
       await updateFile(token, fileInfo.id, mergedJson, 'application/json');
     } else {
-      await createFile(token, folderId, TEMPLATES_FILE_NAME, mergedJson, 'application/json');
+      await createFile(token, targetFolderId, TEMPLATES_FILE_NAME, mergedJson, 'application/json');
     }
   }
 

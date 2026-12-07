@@ -1,4 +1,4 @@
-import { listFilesInFolder, readFileContent, createFile, updateFile } from './drive';
+import { readFileContent, createFile, updateFile, resolveFileInSubpathOrRoot, DRIVE_PATHS } from './drive';
 
 export interface TravelItem {
   id: string;
@@ -55,8 +55,12 @@ export async function syncTravels(
   folderId: string,
   localTrips: Trip[]
 ): Promise<Trip[]> {
-  const files = await listFilesInFolder(token, folderId);
-  const fileInfo = files.find(f => f.name === TRAVELS_FILE_NAME);
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.TRAVEL_TRIPS,
+    TRAVELS_FILE_NAME
+  );
   
   let remoteTrips: Trip[] = [];
   
@@ -98,7 +102,7 @@ export async function syncTravels(
     if (fileInfo) {
       await updateFile(token, fileInfo.id, mergedJson, 'application/json');
     } else {
-      await createFile(token, folderId, TRAVELS_FILE_NAME, mergedJson, 'application/json');
+      await createFile(token, targetFolderId, TRAVELS_FILE_NAME, mergedJson, 'application/json');
     }
   }
 

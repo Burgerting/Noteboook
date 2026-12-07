@@ -1,5 +1,5 @@
 import { useGoogleLogin } from '@react-oauth/google';
-import { useAuth } from '../store/AuthContext';
+import { useAuth, GOOGLE_OAUTH_SCOPES } from '../store/AuthContext';
 import { LogIn } from 'lucide-react';
 
 export default function Login() {
@@ -7,10 +7,10 @@ export default function Login() {
 
   const login = useGoogleLogin({
     onSuccess: (codeResponse) => {
-      setToken(codeResponse.access_token);
+      setToken(codeResponse.access_token, codeResponse.expires_in);
     },
     onError: (error) => console.log('Login Failed:', error),
-    scope: 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email',
+    scope: GOOGLE_OAUTH_SCOPES,
   });
 
   return (

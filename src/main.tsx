@@ -3,14 +3,26 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { GoogleOAuthProvider } from '@react-oauth/google'
 import App from './App.tsx'
-import { AuthProvider } from './store/AuthContext.tsx'
+import { AuthProvider, GOOGLE_CLIENT_ID } from './store/AuthContext.tsx'
 import './index.css'
 
-const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '255469969680-ml7tkfnvm9acks5eto81c96i553n450b.apps.googleusercontent.com';
+if ('serviceWorker' in navigator) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      navigator.serviceWorker.getRegistration().then(reg => reg?.update()).catch(() => {});
+    }
+  });
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <GoogleOAuthProvider clientId={CLIENT_ID}>
+    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
       <BrowserRouter>
         <AuthProvider>
           <App />
