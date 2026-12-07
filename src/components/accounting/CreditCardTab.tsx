@@ -298,7 +298,7 @@ export default function CreditCardTab() {
     <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
       
       {/* Left Column: Form */}
-      <div style={{ flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <div style={{ flex: '1 1 280px', minWidth: 0, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
             <CreditCard size={24} color="var(--accent-primary)" />
@@ -393,7 +393,7 @@ export default function CreditCardTab() {
       </div>
 
       {/* Right Column: List View */}
-      <div style={{ flex: '2 1 400px', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <div style={{ flex: '2 1 320px', minWidth: 0, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         
         {/* Filters */}
         <div className="glass-panel" style={{ padding: '1rem 1.5rem', display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -479,7 +479,7 @@ export default function CreditCardTab() {
 
                               return (
                               <div key={r.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.5rem 0.75rem', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: '0.5rem' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                                   <div style={{ flex: 1, minWidth: 0 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                                       <CreditCard size={14} color="var(--text-secondary)"/>

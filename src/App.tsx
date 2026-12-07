@@ -179,42 +179,47 @@ function MainApp() {
       <div className="main-area">
         {/* Top Navbar */}
         <nav className="top-navbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div className="top-navbar-header">
             <button 
               className="btn btn-ghost mobile-menu-btn" 
               onClick={() => setIsSidebarOpen(true)}
-              style={{ padding: '0.5rem', margin: '-0.5rem 0' }}
+              style={{ padding: '0.45rem' }}
+              aria-label="開啟側邊欄"
             >
-              <Menu size={24} />
+              <Menu size={22} />
             </button>
-            <div className="nav-tabs">
-              <button 
-                className={`nav-tab ${activeApp === 'notes' ? 'active' : ''}`}
-                onClick={() => { navigate('/notes'); closeSidebar(); }}
-              >
-                <BookText size={18} /> 記事本
-              </button>
-              <button 
-                className={`nav-tab ${activeApp === 'accounting' ? 'active' : ''}`}
-                onClick={() => { navigate('/accounting'); closeSidebar(); }}
-              >
-                <Calculator size={18} /> 記帳本
-              </button>
-              <button 
-                className={`nav-tab ${activeApp === 'travel' ? 'active' : ''}`}
-                onClick={() => { navigate('/travel'); closeSidebar(); }}
-              >
-                <Plane size={18} /> 旅遊行程
-              </button>
-              <button 
-                className={`nav-tab ${activeApp === 'food' ? 'active' : ''}`}
-                onClick={() => { navigate('/food'); closeSidebar(); }}
-              >
-                <Utensils size={18} /> 吃什麼
-              </button>
-            </div>
+            <span className="mobile-brand-title">SyncApp</span>
+            <button className="btn btn-ghost top-navbar-logout-mobile" onClick={logout}>
+              <LogOut size={16} /> 登出
+            </button>
           </div>
-          <button className="btn btn-ghost" onClick={logout} style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}>
+          <div className="nav-tabs">
+            <button 
+              className={`nav-tab ${activeApp === 'notes' ? 'active' : ''}`}
+              onClick={() => { navigate('/notes'); closeSidebar(); }}
+            >
+              <BookText size={18} /> 記事本
+            </button>
+            <button 
+              className={`nav-tab ${activeApp === 'accounting' ? 'active' : ''}`}
+              onClick={() => { navigate('/accounting'); closeSidebar(); }}
+            >
+              <Calculator size={18} /> 記帳本
+            </button>
+            <button 
+              className={`nav-tab ${activeApp === 'travel' ? 'active' : ''}`}
+              onClick={() => { navigate('/travel'); closeSidebar(); }}
+            >
+              <Plane size={18} /> 旅遊行程
+            </button>
+            <button 
+              className={`nav-tab ${activeApp === 'food' ? 'active' : ''}`}
+              onClick={() => { navigate('/food'); closeSidebar(); }}
+            >
+              <Utensils size={18} /> 吃什麼
+            </button>
+          </div>
+          <button className="btn btn-ghost top-navbar-logout-desktop" onClick={logout}>
             <LogOut size={16} /> 登出
           </button>
         </nav>

@@ -65,6 +65,18 @@ export default function AccountingApp() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'general'|'credit_card'>('general');
   const [expandedRecordIds, setExpandedRecordIds] = useState<Set<string>>(() => new Set());
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const toggleRecordExpand = (id: string) => {
     setExpandedRecordIds(prev => {
@@ -416,96 +428,95 @@ export default function AccountingApp() {
     const isExpanded = expandedRecordIds.has(r.id);
 
     return (
-      <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', padding: '0.75rem', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '0.5rem' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            {r.type === 'income' ? <TrendingUp size={16} color="#ef4444"/> : <TrendingDown size={16} color="#10b981"/>}
-            <strong>{r.category}</strong>
-            <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{r.date}</span>
+      <div key={r.id} className="record-item">
+        <div className="record-item-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
+            {r.type === 'income' ? <TrendingUp size={16} color="#ef4444" style={{ flexShrink: 0 }} /> : <TrendingDown size={16} color="#10b981" style={{ flexShrink: 0 }} />}
+            <strong style={{ whiteSpace: 'nowrap' }}>{r.category}</strong>
+            <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>{r.date}</span>
           </div>
-          {(noteStr || r.creator || details.length > 0) && (
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-              <div style={{ display: 'flex', alignItems: isExpanded ? 'flex-start' : 'center', gap: '0.4rem', minWidth: 0, flexWrap: isExpanded ? 'wrap' : 'nowrap' }}>
-                {noteStr && (
-                  <span
-                    onClick={isCollapsible ? () => toggleRecordExpand(r.id) : undefined}
-                    title={!isExpanded && isCollapsible ? noteStr : undefined}
-                    style={{
-                      flex: '0 1 auto',
-                      minWidth: 0,
-                      cursor: isCollapsible ? 'pointer' : 'default',
-                      ...(isExpanded
-                        ? { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.45 }
-                        : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
-                    }}
-                  >
-                    {noteStr}
-                  </span>
-                )}
-                {r.creator && (
-                  <span style={{ flexShrink: 0, color: 'var(--accent-primary)', fontSize: '0.75rem', border: '1px solid var(--accent-primary)', padding: '0 4px', borderRadius: '4px' }}>
-                    @{r.creator}
-                  </span>
-                )}
-                {isCollapsible && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => toggleRecordExpand(r.id)}
-                    style={{
-                      flexShrink: 0,
-                      padding: '1px 6px',
-                      fontSize: '0.72rem',
-                      color: 'var(--accent-primary)',
-                      border: '1px solid rgba(255,255,255,0.14)',
-                      borderRadius: '10px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '2px',
-                    }}
-                  >
-                    {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                    {isExpanded ? '收合' : (details.length > 0 ? `明細(${details.length})` : '展開')}
-                  </button>
-                )}
-              </div>
-              {isExpanded && details.length > 0 && (
-                <div style={{
-                  marginTop: '0.45rem',
-                  padding: '0.45rem 0.65rem',
-                  backgroundColor: 'rgba(255,255,255,0.03)',
-                  borderLeft: '2px solid rgba(255,255,255,0.16)',
-                  borderRadius: '0 6px 6px 0',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.2rem',
-                  fontSize: '0.78rem',
-                  lineHeight: 1.45,
-                  color: 'var(--text-primary)',
-                  wordBreak: 'break-word',
-                }}>
-                  {details.map((line, idx) => (
-                    <div key={idx}>{line}</div>
-                  ))}
-                </div>
+          <div className="record-item-actions">
+            <span style={{ fontWeight: 'bold', color: r.type === 'income' ? '#ef4444' : '#10b981', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+              ${r.amount}
+            </span>
+            {!r.isFixed && (
+              <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => setEditingRecord(r)} aria-label="編輯紀錄">
+                <Edit2 size={16} color="var(--accent-primary)" />
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)} aria-label="刪除紀錄">
+              <Trash2 size={16} color="var(--danger)" />
+            </button>
+          </div>
+        </div>
+        {(noteStr || r.creator || details.length > 0) && (
+          <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', minWidth: 0, width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: isExpanded ? 'flex-start' : 'center', gap: '0.4rem', minWidth: 0, width: '100%', flexWrap: isExpanded ? 'wrap' : 'nowrap' }}>
+              {noteStr && (
+                <span
+                  onClick={isCollapsible ? () => toggleRecordExpand(r.id) : undefined}
+                  title={!isExpanded && isCollapsible ? noteStr : undefined}
+                  style={{
+                    flex: '0 1 auto',
+                    minWidth: 0,
+                    cursor: isCollapsible ? 'pointer' : 'default',
+                    ...(isExpanded
+                      ? { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.45 }
+                      : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+                  }}
+                >
+                  {noteStr}
+                </span>
+              )}
+              {r.creator && (
+                <span style={{ flexShrink: 0, color: 'var(--accent-primary)', fontSize: '0.72rem', border: '1px solid var(--accent-primary)', padding: '0 4px', borderRadius: '4px' }}>
+                  @{r.creator}
+                </span>
+              )}
+              {isCollapsible && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => toggleRecordExpand(r.id)}
+                  style={{
+                    flexShrink: 0,
+                    padding: '1px 6px',
+                    fontSize: '0.72rem',
+                    color: 'var(--accent-primary)',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    borderRadius: '10px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '2px',
+                  }}
+                >
+                  {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                  {isExpanded ? '收合' : (details.length > 0 ? `明細(${details.length})` : '展開')}
+                </button>
               )}
             </div>
-          )}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}>
-          <span style={{ fontWeight: 'bold', color: r.type === 'income' ? '#ef4444' : '#10b981' }}>
-            ${r.amount}
-          </span>
-          
-          {!r.isFixed && (
-            <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => setEditingRecord(r)}>
-              <Edit2 size={16} color="var(--accent-primary)" />
-            </button>
-          )}
-          <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)}>
-            <Trash2 size={16} color="var(--danger)" />
-          </button>
-        </div>
+            {isExpanded && details.length > 0 && (
+              <div style={{
+                marginTop: '0.45rem',
+                padding: '0.45rem 0.65rem',
+                backgroundColor: 'rgba(255,255,255,0.03)',
+                borderLeft: '2px solid rgba(255,255,255,0.16)',
+                borderRadius: '0 6px 6px 0',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.2rem',
+                fontSize: '0.78rem',
+                lineHeight: 1.45,
+                color: 'var(--text-primary)',
+                wordBreak: 'break-word',
+              }}>
+                {details.map((line, idx) => (
+                  <div key={idx}>{line}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -680,11 +691,11 @@ export default function AccountingApp() {
       {/* Left Column: Form & List */}
       <div className="dashboard-form-list">
         
-        <div className="accounting-sync-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="accounting-sync-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>切換帳本月份</span>
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input 
                   type="month" 
                   className="input-field" 
@@ -702,7 +713,7 @@ export default function AccountingApp() {
                 </button>
               </div>
             </div>
-            <button className="btn btn-ghost" onClick={() => loadData(false)} disabled={isLoading} style={{ marginTop: '1rem' }}>
+            <button className="btn btn-ghost" onClick={() => loadData(false)} disabled={isLoading}>
               <RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />
               {isLoading ? '同步中...' : 'Sync (讀取全部帳本)'}
             </button>
@@ -732,7 +743,7 @@ export default function AccountingApp() {
           </div>
           {isFormExpanded && (
             <form onSubmit={handleAdd} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
-          <div style={{ display: 'flex', gap: '1rem' }}>
+          <div className="accounting-form-row">
             <select className="input-field" value={recordType} onChange={e => {
               const val = e.target.value as any;
               setRecordType(val);
@@ -754,7 +765,7 @@ export default function AccountingApp() {
               }
             }} required />
           </div>
-          <div style={{ display: 'flex', gap: '1rem' }}>
+          <div className="accounting-form-row">
             <input type="number" className="input-field" placeholder="金額" value={amount} onChange={e => setAmount(e.target.value)} required />
             <input type="text" list="category-options" className="input-field" placeholder="分類 (例如：吃飯)" value={category} onChange={e => setCategory(e.target.value)} required />
             <datalist id="category-options">
@@ -777,7 +788,7 @@ export default function AccountingApp() {
         </div>
 
         {/* Quick Text Expense Editor */}
-        <div className="glass-panel" style={{ padding: '1rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div className="glass-panel accounting-quick-text" style={{ padding: '1rem 1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
           <div
             style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
             onClick={handleToggleQuickText}
@@ -821,7 +832,7 @@ export default function AccountingApp() {
         </div>
 
         {/* Date Range Filter */}
-        <div className="glass-panel" style={{ padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+        <div className="glass-panel accounting-date-range" style={{ padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 'bold' }}>統計區間：</span>
           <input 
             type="date" 
@@ -850,24 +861,24 @@ export default function AccountingApp() {
           </button>
         </div>
 
-        <div className="glass-panel accounting-stats-box" style={{ padding: '1.5rem', display: 'flex', justifyContent: 'space-around', textAlign: 'center' }}>
-          <div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>總收入</div>
-            <div data-testid="stat-total-income" style={{ color: '#ef4444', fontSize: '1.5rem', fontWeight: 'bold' }}>${totalIncome}</div>
+        <div className="glass-panel accounting-stats-box accounting-stats-grid" style={{ padding: '1.5rem' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>總收入</div>
+            <div data-testid="stat-total-income" className="stat-value" style={{ color: '#ef4444' }}>${totalIncome}</div>
           </div>
-          <div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>明細總支出</div>
-            <div data-testid="stat-total-expense" style={{ color: '#10b981', fontSize: '1.5rem', fontWeight: 'bold' }}>${totalExpense}</div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>明細總支出</div>
+            <div data-testid="stat-total-expense" className="stat-value" style={{ color: '#10b981' }}>${totalExpense}</div>
           </div>
-          <div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>結餘</div>
-            <div data-testid="stat-balance" style={{ color: totalIncome - totalExpense >= 0 ? '#ef4444' : '#10b981', fontSize: '1.5rem', fontWeight: 'bold' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>結餘</div>
+            <div data-testid="stat-balance" className="stat-value" style={{ color: totalIncome - totalExpense >= 0 ? '#ef4444' : '#10b981' }}>
               ${totalIncome - totalExpense}
             </div>
           </div>
         </div>
 
-        <div className="glass-panel accounting-chart-box" style={{ padding: '1.5rem', minHeight: '420px', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div className="glass-panel accounting-chart-box accounting-pie-box" style={{ padding: '1.5rem', minHeight: '420px', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <h3 style={{ margin: 0 }}>各項支出占比</h3>
             {selectedCategory && (
@@ -881,15 +892,42 @@ export default function AccountingApp() {
               </button>
             )}
           </div>
-          {pieData.length > 0 ? (
+          {pieData.length > 0 ? (() => {
+            const pieTotal = pieData.reduce((s, d) => s + d.value, 0);
+            const pieOuterRadius = isMobile ? 70 : 95;
+            const pieInnerRadius = isMobile ? 44 : 55;
+            const renderPieLabel = (props: any) => {
+              const { cx, cy, midAngle, outerRadius, percent, name, index } = props;
+              const pct = percent || 0;
+              if (pct < (isMobile ? 0.06 : 0.04)) return null;
+              const RADIAN = Math.PI / 180;
+              const labelRadius = outerRadius + (isMobile ? 14 : 20);
+              const x = cx + labelRadius * Math.cos(-midAngle * RADIAN);
+              const y = cy + labelRadius * Math.sin(-midAngle * RADIAN);
+              return (
+                <text
+                  x={x}
+                  y={y}
+                  fill={COLORS[index % COLORS.length]}
+                  textAnchor={x > cx ? 'start' : 'end'}
+                  dominantBaseline="central"
+                  fontSize={isMobile ? 11 : 12}
+                  fontWeight={500}
+                >
+                  {`${name} ${Math.round(pct * 100)}%`}
+                </text>
+              );
+            };
+            return (
             <>
-              <div style={{ width: '100%', height: '270px', minHeight: 0 }}>
+              <div style={{ width: '100%', height: isMobile ? '235px' : '270px', minHeight: 0 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <RePieChart>
                     <Pie 
-                      data={pieData} cx="50%" cy="50%" innerRadius={55} outerRadius={95} paddingAngle={4} dataKey="value" 
+                      data={pieData} cx="50%" cy="50%" innerRadius={pieInnerRadius} outerRadius={pieOuterRadius} paddingAngle={3} dataKey="value" 
                       isAnimationActive={false}
-                      label={({name, percent}) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
+                      labelLine={false}
+                      label={renderPieLabel}
                       onClick={(data: any, index: number) =>
                         handlePieCategoryClick(data?.name || data?.payload?.name || pieData[index]?.name)
                       }
@@ -914,16 +952,17 @@ export default function AccountingApp() {
                   </RePieChart>
                 </ResponsiveContainer>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: '0.4rem', width: '100%' }}>
+              <div className="pie-category-grid">
                 {pieData.map((entry, idx) => {
                   const isSelected = selectedCategory === entry.name;
+                  const pct = pieTotal > 0 ? Math.round((entry.value / pieTotal) * 100) : 0;
                   return (
                     <button
                       key={`chip-${entry.name}`}
                       type="button"
                       data-testid="pie-category-chip"
                       data-category={entry.name}
-                      title={`${entry.name} $${entry.value}`}
+                      title={`${entry.name} $${entry.value} (${pct}%)`}
                       onClick={() => handlePieCategoryClick(entry.name)}
                       style={{
                         display: 'flex',
@@ -932,7 +971,7 @@ export default function AccountingApp() {
                         justifyContent: 'center',
                         gap: '0.12rem',
                         minWidth: 0,
-                        padding: '0.3rem 0.25rem',
+                        padding: '0.35rem 0.25rem',
                         borderRadius: '0.6rem',
                         border: isSelected ? '1px solid var(--accent-primary)' : '1px solid rgba(255,255,255,0.12)',
                         backgroundColor: isSelected ? 'rgba(59,130,246,0.22)' : 'rgba(255,255,255,0.06)',
@@ -944,13 +983,16 @@ export default function AccountingApp() {
                         <span style={{ width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0, backgroundColor: COLORS[idx % COLORS.length] }} />
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{entry.name}</span>
                       </span>
-                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.7rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>${entry.value}</span>
+                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.7rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+                        ${entry.value}{isMobile ? ` · ${pct}%` : ''}
+                      </span>
                     </button>
                   );
                 })}
               </div>
             </>
-          ) : (
+            );
+          })() : (
              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}>尚無資料</div>
           )}
         </div>
@@ -963,11 +1005,11 @@ export default function AccountingApp() {
       <div className="dashboard-stats">
         
         
-        <div className="glass-panel accounting-chart-box" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem', height: '420px', flexShrink: 0, marginBottom: '1.5rem', overflow: 'hidden' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+        <div className="glass-panel accounting-chart-box accounting-trend-box" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
             <h3 style={{ margin: 0 }}>自訂月度花費趨勢</h3>
-            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              <select className="input-field" value={newOptionMatchType} onChange={e => setNewOptionMatchType(e.target.value as 'category'|'note')} style={{ padding: '0.25rem', fontSize: '0.85rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <select className="input-field" value={newOptionMatchType} onChange={e => setNewOptionMatchType(e.target.value as 'category'|'note')} style={{ width: 'auto', padding: '0.25rem', fontSize: '0.85rem' }}>
                 <option value="note">比對備註</option>
                 <option value="category">比對分類</option>
               </select>
@@ -986,7 +1028,7 @@ export default function AccountingApp() {
             ))}
           </div>
           {lineChartData.length > 0 && activeTrendSeries.length > 0 ? (
-            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            <div style={{ flex: 1, minHeight: isMobile ? '220px' : 0, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
               {lineChartData.length === 1 && currentMonth && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <button
@@ -999,7 +1041,7 @@ export default function AccountingApp() {
                   </button>
                 </div>
               )}
-              <div style={{ flex: 1, minHeight: 0 }}>
+              <div style={{ flex: 1, minHeight: isMobile ? '200px' : 0 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={lineChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
@@ -1034,7 +1076,7 @@ export default function AccountingApp() {
         {/* Lists */}
         <div className="glass-panel accounting-list-box" style={{ padding: '1.5rem', flex: 1, minHeight: '300px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               <h3 style={{ margin: 0 }}>紀錄明細</h3>
               {selectedCategory && (
@@ -1050,11 +1092,10 @@ export default function AccountingApp() {
             </div>
             <input 
               type="text" 
-              className="input-field" 
+              className="input-field accounting-search-input" 
               placeholder="搜尋關鍵字 (例如：水費)..." 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ width: '200px' }}
             />
           </div>
 

@@ -221,8 +221,8 @@ export default function FoodApp() {
   };
 
   return (
-    <div style={{ padding: '1.5rem', maxWidth: '1200px', margin: '0 auto', height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+    <div className="food-container">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
         <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
           <Utensils color="var(--accent-primary)" /> 吃什麼 (美食扭蛋)
         </h2>
@@ -231,9 +231,9 @@ export default function FoodApp() {
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: '2rem', flex: 1, overflow: 'hidden' }}>
+      <div className="food-layout">
         {/* Left Panel: Lists Management */}
-        <div style={{ width: '300px', display: 'flex', flexDirection: 'column', gap: '1rem', background: 'var(--bg-card)', padding: '1rem', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+        <div className="food-sidebar">
           <h3 style={{ margin: 0 }}>我的清單</h3>
           
           <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
