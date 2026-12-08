@@ -33,7 +33,14 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.eating.syncapp" android:path="/oauth2redirect" />
+                <data android:scheme="com.googleusercontent.apps.255469969680-tm22t5q37903i9d0pi15n2f6lbcoflus" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.eating.syncapp" />
             </intent-filter>
 
         </activity>

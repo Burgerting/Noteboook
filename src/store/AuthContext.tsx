@@ -269,7 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       getNativeOAuthConfig()
         .then((cfg) =>
           cfg.pkceEnabled
-            ? startNativePkceOAuth(GOOGLE_OAUTH_SCOPES, { hint, prompt: 'select_account' })
+            ? startNativePkceOAuth(GOOGLE_OAUTH_SCOPES, { hint, prompt: 'select_account consent' })
             : openAndroidOAuthBrowser({ hint, prompt: 'select_account' })
         )
         .catch((err) => {
