@@ -420,6 +420,18 @@ export async function saveChartOptions(token: string, folderId: string, options:
 }
 
 const QUICK_TEXT_FILE_NAME = '快速記帳.txt';
+const QUICK_TEXT_ARCHIVE_NAME = '快速記帳_歷史備份.txt';
+
+export async function getQuickExpenseArchiveText(token: string, folderId: string): Promise<string> {
+  const { file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    ['accounting'],
+    QUICK_TEXT_ARCHIVE_NAME
+  );
+  if (!fileInfo) return '';
+  return await readFileContent(token, fileInfo.id);
+}
 
 export async function getQuickExpenseTextWithMeta(
   token: string,

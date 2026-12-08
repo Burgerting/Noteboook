@@ -16,7 +16,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeAuthPlugin.class);
         super.onCreate(savedInstanceState);
         StickyNoteWidgetPlugin.handleOpenNoteIntent(this, getIntent());
-        NativeAuthPlugin.handleOAuthIntent(getIntent());
+        NativeAuthPlugin.handleOAuthIntent(this, getIntent());
     }
 
     @Override
@@ -24,6 +24,6 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         StickyNoteWidgetPlugin.handleOpenNoteIntent(this, intent);
-        NativeAuthPlugin.handleOAuthIntent(intent);
+        NativeAuthPlugin.handleOAuthIntent(this, intent);
     }
 }

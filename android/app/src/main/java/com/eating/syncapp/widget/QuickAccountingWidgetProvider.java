@@ -17,7 +17,10 @@ public class QuickAccountingWidgetProvider extends AppWidgetProvider {
     @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
-        if (intent != null && ACTION_REFRESH_FROM_CLOUD.equals(intent.getAction())) {
+        if (intent != null && (
+            ACTION_REFRESH_FROM_CLOUD.equals(intent.getAction())
+            || Intent.ACTION_DATE_CHANGED.equals(intent.getAction())
+        )) {
             QuickAccountingDriveSync.fetchFromDriveAsync(context, null);
         }
     }

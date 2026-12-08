@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Build;
+import com.eating.syncapp.auth.NativeOAuthTokenManager;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -21,10 +22,11 @@ public class QuickAccountingWidgetPlugin extends Plugin {
         long expiresAt = expiresAtObj != null ? expiresAtObj : 0L;
 
         Context ctx = getContext();
-        QuickAccountingStore.saveAuthToken(ctx, accessToken, expiresAt);
+        NativeOAuthTokenManager.saveTokens(ctx, accessToken, expiresAt, null, null);
         if (QuickAccountingStore.isPendingSync(ctx) && QuickAccountingStore.hasUsableToken(ctx)) {
             QuickAccountingDriveSync.uploadPendingAsync(ctx, null);
         }
+        StickyNoteDriveSync.flushAllPendingAsync(ctx);
         call.resolve();
     }
 
@@ -41,6 +43,9 @@ public class QuickAccountingWidgetPlugin extends Plugin {
         boolean clearPending = clearPendingObj != null && clearPendingObj;
 
         Context ctx = getContext();
+        if (accessToken != null && !accessToken.isEmpty() && !"mock-token".equals(accessToken)) {
+            NativeOAuthTokenManager.saveTokens(ctx, accessToken, expiresAt, null, null);
+        }
         QuickAccountingStore.saveFromApp(ctx, folderId, folderName, fileId, content, accessToken, expiresAt, clearPending);
         QuickAccountingWidgetProvider.updateAllWidgets(ctx);
         call.resolve();

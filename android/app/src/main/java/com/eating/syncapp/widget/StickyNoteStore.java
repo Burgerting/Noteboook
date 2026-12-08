@@ -74,7 +74,10 @@ public final class StickyNoteStore {
                 if (!incomingMod.isEmpty()) {
                     merged.put("modifiedTime", incomingMod);
                 }
-                if (item.has("content") && !item.isNull("content")) {
+                if (merged.optBoolean("pendingSync", false)) {
+                    // Preserve unsynced local home-screen edit until flushed
+                    if (!merged.has("content")) merged.put("content", "");
+                } else if (item.has("content") && !item.isNull("content")) {
                     merged.put("content", item.optString("content", ""));
                 } else if (!merged.has("content")) {
                     merged.put("content", "");
@@ -94,20 +97,103 @@ public final class StickyNoteStore {
         String content,
         String modifiedTime
     ) {
+        upsertNoteContent(context, noteId, folderId, folderName, title, content, modifiedTime, true);
+    }
+
+    public static synchronized void upsertNoteContent(
+        Context context,
+        String noteId,
+        String folderId,
+        String folderName,
+        String title,
+        String content,
+        String modifiedTime,
+        boolean clearPending
+    ) {
+        if (noteId == null || noteId.trim().isEmpty()) return;
+        JSONObject catalog = readObject(context, KEY_NOTES_CATALOG);
+        JSONObject existing = catalog.optJSONObject(noteId);
+        JSONObject entry = existing != null ? existing : new JSONObject();
+        boolean preservePending = !clearPending && entry.optBoolean("pendingSync", false);
+        try {
+            entry.put("id", noteId);
+            if (folderId != null && !folderId.isEmpty()) entry.put("folderId", folderId);
+            if (folderName != null && !folderName.isEmpty()) entry.put("folderName", folderName);
+            if (title != null && !title.isEmpty()) entry.put("title", title);
+            if (!preservePending) {
+                entry.put("content", content != null ? content : "");
+                entry.put("pendingSync", false);
+                entry.put("syncStatusText", "");
+            }
+            if (modifiedTime != null && !modifiedTime.isEmpty()) entry.put("modifiedTime", modifiedTime);
+            catalog.put(noteId, entry);
+            writeObject(context, KEY_NOTES_CATALOG, catalog);
+        } catch (JSONException ignored) {}
+    }
+
+    public static synchronized void saveLocalNoteEdit(Context context, String noteId, String content) {
         if (noteId == null || noteId.trim().isEmpty()) return;
         JSONObject catalog = readObject(context, KEY_NOTES_CATALOG);
         JSONObject existing = catalog.optJSONObject(noteId);
         JSONObject entry = existing != null ? existing : new JSONObject();
         try {
             entry.put("id", noteId);
-            if (folderId != null && !folderId.isEmpty()) entry.put("folderId", folderId);
-            if (folderName != null && !folderName.isEmpty()) entry.put("folderName", folderName);
-            if (title != null && !title.isEmpty()) entry.put("title", title);
             entry.put("content", content != null ? content : "");
-            if (modifiedTime != null && !modifiedTime.isEmpty()) entry.put("modifiedTime", modifiedTime);
+            entry.put("pendingSync", true);
+            entry.put("syncStatusText", "同步中...");
             catalog.put(noteId, entry);
             writeObject(context, KEY_NOTES_CATALOG, catalog);
         } catch (JSONException ignored) {}
+    }
+
+    public static synchronized void markNoteSyncSuccess(
+        Context context,
+        String noteId,
+        String contentOrNull,
+        String modifiedTime
+    ) {
+        if (noteId == null || noteId.trim().isEmpty()) return;
+        JSONObject catalog = readObject(context, KEY_NOTES_CATALOG);
+        JSONObject entry = catalog.optJSONObject(noteId);
+        if (entry == null) return;
+        try {
+            if (contentOrNull != null) {
+                entry.put("content", contentOrNull);
+            }
+            if (modifiedTime != null && !modifiedTime.isEmpty()) {
+                entry.put("modifiedTime", modifiedTime);
+            }
+            entry.put("pendingSync", false);
+            entry.put("syncStatusText", "");
+            catalog.put(noteId, entry);
+            writeObject(context, KEY_NOTES_CATALOG, catalog);
+        } catch (JSONException ignored) {}
+    }
+
+    public static synchronized void markNoteSyncPending(Context context, String noteId, String statusText) {
+        if (noteId == null || noteId.trim().isEmpty()) return;
+        JSONObject catalog = readObject(context, KEY_NOTES_CATALOG);
+        JSONObject entry = catalog.optJSONObject(noteId);
+        if (entry == null) return;
+        try {
+            entry.put("pendingSync", true);
+            entry.put("syncStatusText", statusText != null && !statusText.isEmpty() ? statusText : "待同步");
+            catalog.put(noteId, entry);
+            writeObject(context, KEY_NOTES_CATALOG, catalog);
+        } catch (JSONException ignored) {}
+    }
+
+    public static synchronized List<JSONObject> getPendingNotes(Context context) {
+        JSONObject catalog = readObject(context, KEY_NOTES_CATALOG);
+        List<JSONObject> list = new ArrayList<>();
+        Iterator<String> keys = catalog.keys();
+        while (keys.hasNext()) {
+            JSONObject obj = catalog.optJSONObject(keys.next());
+            if (obj != null && obj.optBoolean("pendingSync", false)) {
+                list.add(obj);
+            }
+        }
+        return list;
     }
 
     public static synchronized void removeNote(Context context, String noteId) {

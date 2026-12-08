@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
 import { getNotesList, getNoteContent, createNote, deleteNote } from '../../lib/notesSync';
 import type { NoteItem } from '../../lib/notesSync';
+import { updateFile } from '../../lib/drive';
 import NoteEditor from './NoteEditor';
 import { Plus, Trash2, FileText, Loader2, ChevronDown, ChevronRight, Pin } from 'lucide-react';
 import {
@@ -10,6 +11,7 @@ import {
   updateWidgetNoteContent,
   removeNoteFromWidget,
   getActiveWidgetBindings,
+  getPendingWidgetNotes,
   pinNoteToAndroidHomeScreen,
 } from '../../lib/stickyWidget';
 
@@ -33,6 +35,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   const [isListExpanded, setIsListExpanded] = useState(false);
   const [pinnedNoteIds, setPinnedNoteIds] = useState<Set<string>>(() => new Set());
   const showAndroidPin = isAndroidNativeWidgetAvailable();
+  const pendingFlushLockRef = useRef(false);
 
   const activeFolderName =
     activeFolderId === personalFolderId
@@ -49,11 +52,38 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
     return ids;
   }, [showAndroidPin]);
 
+  const flushPendingWidgetNotes = useCallback(async () => {
+    if (!showAndroidPin || !token || !activeFolderId || pendingFlushLockRef.current) return;
+    pendingFlushLockRef.current = true;
+    try {
+      const pendingList = await getPendingWidgetNotes();
+      for (const pn of pendingList) {
+        if (pn.folderId && pn.folderId !== activeFolderId) continue;
+        const content = pn.content || '';
+        const updated = await updateFile(token, pn.id, content, 'text/markdown');
+        await updateWidgetNoteContent({
+          noteId: pn.id,
+          folderId: activeFolderId,
+          folderName: activeFolderName,
+          title: pn.title || '',
+          content,
+          modifiedTime: updated?.modifiedTime || pn.modifiedTime,
+          clearPending: true,
+        });
+      }
+    } catch (err) {
+      console.warn('flushPendingWidgetNotes failed:', err);
+    } finally {
+      pendingFlushLockRef.current = false;
+    }
+  }, [showAndroidPin, token, activeFolderId, activeFolderName]);
+
   const loadNotes = async () => {
     if (!token || !activeFolderId) return;
     setIsLoading(true);
     setActiveNote(null);
     try {
+      await flushPendingWidgetNotes();
       const list = await getNotesList(token, activeFolderId);
       setNotes(list);
 
@@ -90,6 +120,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
                 title: bn.name,
                 content: txt,
                 modifiedTime: bn.modifiedTime,
+                clearPending: false,
               })
             )
             .catch(() => {});
@@ -105,6 +136,17 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   useEffect(() => {
     loadNotes();
   }, [token, activeFolderId]);
+
+  useEffect(() => {
+    if (!showAndroidPin) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        flushPendingWidgetNotes();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [showAndroidPin, flushPendingWidgetNotes]);
 
   useEffect(() => {
     if (!initialNoteId || notes.length === 0) return;

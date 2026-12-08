@@ -9,9 +9,24 @@ export interface NativeOAuthCallbackPayload {
   expiresIn?: string;
   state?: string;
   error?: string;
+  hasRefreshToken?: boolean;
+}
+
+export interface NativeOAuthConfig {
+  pkceEnabled: boolean;
+  hasRefreshToken: boolean;
 }
 
 interface NativeAuthPluginInterface {
+  getNativeOAuthConfig(): Promise<NativeOAuthConfig>;
+  startNativePkceOAuth(options: {
+    scope: string;
+    state: string;
+    hint?: string;
+    prompt?: string;
+  }): Promise<void>;
+  refreshAccessToken(): Promise<{ accessToken: string; expiresIn: number; refreshed: boolean }>;
+  clearNativeTokens(): Promise<void>;
   openExternalBrowser(options: { url: string }): Promise<void>;
   getPendingOAuthCallback(): Promise<NativeOAuthCallbackPayload>;
   addListener(
@@ -60,6 +75,54 @@ export async function openAndroidOAuthBrowser(options?: {
 
   await NativeAuth.openExternalBrowser({ url: url.toString() });
   return state;
+}
+
+export async function getNativeOAuthConfig(): Promise<NativeOAuthConfig> {
+  if (!isAndroidNativeApp()) {
+    return { pkceEnabled: false, hasRefreshToken: false };
+  }
+  try {
+    return await NativeAuth.getNativeOAuthConfig();
+  } catch {
+    return { pkceEnabled: false, hasRefreshToken: false };
+  }
+}
+
+export async function startNativePkceOAuth(
+  scope: string,
+  options?: { hint?: string; prompt?: string }
+): Promise<string> {
+  const state = createOAuthStateNonce();
+  localStorage.setItem(PENDING_STATE_STORAGE_KEY, state);
+  await NativeAuth.startNativePkceOAuth({
+    scope,
+    state,
+    hint: options?.hint,
+    prompt: options?.prompt || 'consent',
+  });
+  return state;
+}
+
+export async function refreshNativeAccessToken(): Promise<{
+  accessToken: string;
+  expiresIn: number;
+  refreshed: boolean;
+} | null> {
+  if (!isAndroidNativeApp()) return null;
+  try {
+    return await NativeAuth.refreshAccessToken();
+  } catch {
+    return null;
+  }
+}
+
+export async function clearNativeTokens(): Promise<void> {
+  if (!isAndroidNativeApp()) return;
+  try {
+    await NativeAuth.clearNativeTokens();
+  } catch {
+    // Ignore
+  }
 }
 
 export async function getPendingNativeOAuth(): Promise<NativeOAuthCallbackPayload | null> {

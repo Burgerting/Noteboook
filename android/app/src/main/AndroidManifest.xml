@@ -29,6 +29,13 @@
                 <data android:scheme="syncapp" android:host="oauth-callback" />
             </intent-filter>
 
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.eating.syncapp" android:path="/oauth2redirect" />
+            </intent-filter>
+
         </activity>
 
         <provider
@@ -74,6 +81,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.eating.syncapp.ACTION_REFRESH_QUICK_ACCOUNTING" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -82,6 +90,14 @@
 
         <activity
             android:name=".widget.QuickAccountingEditActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.SyncApp.FloatingOverlay"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
+        <activity
+            android:name=".widget.StickyNoteEditActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""

@@ -1,6 +1,7 @@
 package com.eating.syncapp.widget;
 
 import android.content.Context;
+import com.eating.syncapp.auth.NativeOAuthTokenManager;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -33,7 +34,7 @@ public final class QuickAccountingDriveSync {
         final Context appCtx = context.getApplicationContext();
         EXECUTOR.execute(() -> {
             try {
-                String token = QuickAccountingStore.getAccessToken(appCtx);
+                String token = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, false);
                 String folderId = QuickAccountingStore.getFolderId(appCtx);
                 String fileId = QuickAccountingStore.getFileId(appCtx);
                 String content = QuickAccountingStore.getContent(appCtx);
@@ -46,11 +47,29 @@ public final class QuickAccountingDriveSync {
                 }
 
                 if (fileId == null || fileId.isEmpty()) {
-                    fileId = findFileIdInFolder(token, folderId);
+                    try {
+                        fileId = findFileIdInFolder(token, folderId);
+                    } catch (AuthExpiredException authEx) {
+                        String retriedToken = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, true);
+                        if (retriedToken != null && !retriedToken.isEmpty() && !retriedToken.equals(token)) {
+                            token = retriedToken;
+                            fileId = findFileIdInFolder(token, folderId);
+                        } else {
+                            handleAuthExpired(appCtx, callback);
+                            return;
+                        }
+                    }
                 }
 
                 if (fileId != null && !fileId.isEmpty()) {
                     HttpResult patchRes = patchFileMedia(token, fileId, content);
+                    if (patchRes.code == 401) {
+                        String retriedToken = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, true);
+                        if (retriedToken != null && !retriedToken.isEmpty() && !retriedToken.equals(token)) {
+                            token = retriedToken;
+                            patchRes = patchFileMedia(token, fileId, content);
+                        }
+                    }
                     if (patchRes.code == 401) {
                         handleAuthExpired(appCtx, callback);
                         return;
@@ -65,6 +84,13 @@ public final class QuickAccountingDriveSync {
                 }
 
                 HttpResult createRes = createTextFileMultipart(token, folderId, content);
+                if (createRes.code == 401) {
+                    String retriedToken = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, true);
+                    if (retriedToken != null && !retriedToken.isEmpty() && !retriedToken.equals(token)) {
+                        token = retriedToken;
+                        createRes = createTextFileMultipart(token, folderId, content);
+                    }
+                }
                 if (createRes.code == 401) {
                     handleAuthExpired(appCtx, callback);
                     return;
@@ -100,7 +126,7 @@ public final class QuickAccountingDriveSync {
                     return;
                 }
 
-                String token = QuickAccountingStore.getAccessToken(appCtx);
+                String token = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, false);
                 String folderId = QuickAccountingStore.getFolderId(appCtx);
                 String fileId = QuickAccountingStore.getFileId(appCtx);
 
@@ -110,7 +136,20 @@ public final class QuickAccountingDriveSync {
                 }
 
                 if (fileId == null || fileId.isEmpty()) {
-                    fileId = findFileIdInFolder(token, folderId);
+                    try {
+                        fileId = findFileIdInFolder(token, folderId);
+                    } catch (AuthExpiredException authEx) {
+                        String retriedToken = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, true);
+                        if (retriedToken != null && !retriedToken.isEmpty() && !retriedToken.equals(token)) {
+                            token = retriedToken;
+                            fileId = findFileIdInFolder(token, folderId);
+                        } else {
+                            QuickAccountingStore.markSyncPending(appCtx, "待同步(授權逾時)");
+                            QuickAccountingWidgetProvider.updateAllWidgets(appCtx);
+                            notifyCallback(callback, false, true, "授權已逾時，請開啟 App 續期");
+                            return;
+                        }
+                    }
                 }
                 if (fileId == null || fileId.isEmpty()) {
                     QuickAccountingStore.markSyncSuccess(appCtx, "", "");
@@ -121,6 +160,12 @@ public final class QuickAccountingDriveSync {
 
                 String url = DRIVE_FILES_URL + "/" + URLEncoder.encode(fileId, "UTF-8") + "?alt=media&supportsAllDrives=true";
                 HttpResult res = request("GET", url, token, null, null);
+                if (res.code == 401) {
+                    String retriedToken = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, true);
+                    if (retriedToken != null && !retriedToken.isEmpty() && !retriedToken.equals(token)) {
+                        res = request("GET", url, retriedToken, null, null);
+                    }
+                }
                 if (res.code == 401) {
                     QuickAccountingStore.markSyncPending(appCtx, "待同步(授權逾時)");
                     QuickAccountingWidgetProvider.updateAllWidgets(appCtx);
@@ -142,7 +187,7 @@ public final class QuickAccountingDriveSync {
 
     private static void uploadPendingSyncInternal(Context appCtx, Callback callback) {
         try {
-            String token = QuickAccountingStore.getAccessToken(appCtx);
+            String token = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, false);
             String folderId = QuickAccountingStore.getFolderId(appCtx);
             String fileId = QuickAccountingStore.getFileId(appCtx);
             String content = QuickAccountingStore.getContent(appCtx);
@@ -154,12 +199,32 @@ public final class QuickAccountingDriveSync {
                 return;
             }
             if (fileId == null || fileId.isEmpty()) {
-                fileId = findFileIdInFolder(token, folderId);
+                try {
+                    fileId = findFileIdInFolder(token, folderId);
+                } catch (AuthExpiredException authEx) {
+                    String retriedToken = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, true);
+                    if (retriedToken != null && !retriedToken.isEmpty() && !retriedToken.equals(token)) {
+                        token = retriedToken;
+                        fileId = findFileIdInFolder(token, folderId);
+                    } else {
+                        handleAuthExpired(appCtx, callback);
+                        return;
+                    }
+                }
             }
             HttpResult res = (fileId != null && !fileId.isEmpty())
                 ? patchFileMedia(token, fileId, content)
                 : createTextFileMultipart(token, folderId, content);
 
+            if (res.code == 401) {
+                String retriedToken = NativeOAuthTokenManager.getValidAccessTokenSync(appCtx, true);
+                if (retriedToken != null && !retriedToken.isEmpty() && !retriedToken.equals(token)) {
+                    token = retriedToken;
+                    res = (fileId != null && !fileId.isEmpty())
+                        ? patchFileMedia(token, fileId, content)
+                        : createTextFileMultipart(token, folderId, content);
+                }
+            }
             if (res.code == 401) {
                 handleAuthExpired(appCtx, callback);
                 return;

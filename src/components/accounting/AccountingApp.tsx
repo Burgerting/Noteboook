@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { syncAllAccountingRecords, saveMonthAccountingRecords, getFixedExpenses, getInstallments, getChartOptions, saveChartOptions, getQuickExpenseTextWithMeta, saveQuickExpenseText } from '../../lib/accountingSync';
+import { syncAllAccountingRecords, saveMonthAccountingRecords, getFixedExpenses, getInstallments, getChartOptions, saveChartOptions, getQuickExpenseTextWithMeta, getQuickExpenseArchiveText, saveQuickExpenseText } from '../../lib/accountingSync';
 import type { ChartOption } from '../../lib/accountingSync';
 import EditRecordModal from './EditRecordModal';
 import type { FixedExpense, Installment } from '../../lib/accountingSync';
 import type { AccountingRecord } from '../../lib/accountingSync';
 import { PieChart as RePieChart, Pie, Cell, Tooltip as PieTooltip, ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, Tooltip as LineTooltip } from 'recharts';
-import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, FilterX, Plus, Settings, Edit2, Save, FileText, Pin } from 'lucide-react';
+import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History } from 'lucide-react';
 import FixedExpensesModal from './FixedExpensesModal';
 import InstallmentsModal from './InstallmentsModal';
 import CreditCardTab from './CreditCardTab';
@@ -45,6 +45,9 @@ export default function AccountingApp() {
   const [isQuickTextLoaded, setIsQuickTextLoaded] = useState(false);
   const [isQuickTextSaving, setIsQuickTextSaving] = useState(false);
   const [quickTextStatus, setQuickTextStatus] = useState('');
+  const [isQuickArchiveOpen, setIsQuickArchiveOpen] = useState(false);
+  const [quickArchiveText, setQuickArchiveText] = useState('');
+  const [isQuickArchiveLoading, setIsQuickArchiveLoading] = useState(false);
   const quickWidgetSyncLockRef = useRef(false);
   const lastSyncAtRef = useRef<number>(0);
   const prevTokenRef = useRef<string | null>(token);
@@ -173,6 +176,8 @@ export default function AccountingApp() {
     setExpandedRecordIds(new Set());
     setIsQuickTextLoaded(false);
     setQuickTextStatus('');
+    setIsQuickArchiveOpen(false);
+    setQuickArchiveText('');
     loadData(false, true);
     if (isAndroidApp) {
       syncQuickTextWithNativeWidget();
@@ -290,6 +295,25 @@ export default function AccountingApp() {
     } catch (e) {
       console.error('Failed to pin quick accounting widget', e);
       setQuickTextStatus('請長按手機桌面空白處 →「小工具」→ 新增「SyncApp 文字快速記帳」');
+    }
+  };
+
+  const handleLoadQuickArchive = async (forceOpen: boolean) => {
+    if (!token || !folderId) return;
+    if (!forceOpen && isQuickArchiveOpen) {
+      setIsQuickArchiveOpen(false);
+      return;
+    }
+    setIsQuickArchiveOpen(true);
+    setIsQuickArchiveLoading(true);
+    try {
+      const txt = await getQuickExpenseArchiveText(token, folderId);
+      setQuickArchiveText(txt);
+    } catch (e) {
+      console.error('Failed to load quick archive', e);
+      setQuickTextStatus('讀取歷史備份失敗，請稍後重試');
+    } finally {
+      setIsQuickArchiveLoading(false);
     }
   };
 
@@ -935,6 +959,15 @@ export default function AccountingApp() {
                   {quickTextStatus}
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => handleLoadQuickArchive(false)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', border: '1px solid var(--border-color)' }}
+                  >
+                    <History size={15} />
+                    {isQuickArchiveOpen ? '收合歷史備份' : '查看歷史備份'}
+                  </button>
                   {isAndroidApp && (
                     <button
                       type="button"
@@ -958,6 +991,30 @@ export default function AccountingApp() {
                   </button>
                 </div>
               </div>
+              {isQuickArchiveOpen && (
+                <div style={{ marginTop: '0.35rem', padding: '0.75rem', borderRadius: '0.5rem', background: 'rgba(15, 23, 42, 0.65)', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
+                    <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      每日 00:00 自動備份歸檔（accounting/快速記帳_歷史備份.txt）
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => handleLoadQuickArchive(true)}
+                      disabled={isQuickArchiveLoading}
+                      style={{ padding: '0.2rem 0.5rem', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                    >
+                      <RefreshCw size={13} className={isQuickArchiveLoading ? 'animate-spin' : ''} />
+                      重新載入
+                    </button>
+                  </div>
+                  <pre style={{ margin: 0, maxHeight: '220px', overflowY: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'monospace', fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--text-primary)' }}>
+                    {isQuickArchiveLoading
+                      ? '載入歷史備份中...'
+                      : (quickArchiveText || '尚無每日 00:00 自動歸檔紀錄（每日凌晨 00:00 系統會自動將當日快速記帳內容依日期接續備份於此）。')}
+                  </pre>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -8,4 +8,5 @@
     <string name="widget_sticky_note_desc">釘選指定便條紙到桌面，可放置多張不同便利貼</string>
     <string name="widget_quick_accounting_label">SyncApp 文字快速記帳</string>
     <string name="widget_quick_accounting_desc">釘選文字快速記帳到桌面，點一下直接懸浮編輯並同步至 Google Drive</string>
+    <string name="android_oauth_client_id" translatable="false"></string>
 </resources>

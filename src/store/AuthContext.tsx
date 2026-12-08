@@ -3,12 +3,16 @@ import type { ReactNode } from 'react';
 import { googleLogout } from '@react-oauth/google';
 import { setDriveTokenRefresher, clearDriveFolderCache } from '../lib/drive';
 import {
+  clearNativeTokens,
   clearStoredOAuthState,
+  getNativeOAuthConfig,
   getPendingNativeOAuth,
   getStoredOAuthState,
   isAndroidNativeApp,
   onNativeOAuthCallback,
   openAndroidOAuthBrowser,
+  refreshNativeAccessToken,
+  startNativePkceOAuth,
   type NativeOAuthCallbackPayload,
 } from '../lib/nativeAuth';
 import { syncQuickAccountingAuth } from '../lib/quickAccountingWidget';
@@ -182,13 +186,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, [setToken]);
 
-  const refreshTokenSilently = useCallback(() => {
+  const refreshTokenSilently = useCallback(async (): Promise<string | null> => {
     if (isAndroidNativeApp()) {
+      const res = await refreshNativeAccessToken();
+      if (res && res.refreshed && res.accessToken) {
+        setToken(res.accessToken, res.expiresIn || 3600);
+        return res.accessToken;
+      }
       setSessionExpired(true);
-      return Promise.resolve(null);
+      return null;
     }
     return requestAccessToken('');
-  }, [requestAccessToken]);
+  }, [requestAccessToken, setToken]);
 
   const pendingNativeAuthResolversRef = useRef<Array<(token: string | null) => void>>([]);
 
@@ -257,13 +266,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       pendingNativeAuthResolversRef.current.push(finish);
       const hint = userInfoRef.current?.email || localStorage.getItem('google_login_hint') || undefined;
-      openAndroidOAuthBrowser({ hint, prompt: 'select_account' }).catch((err) => {
-        console.error('Failed to open Android OAuth browser', err);
-        pendingNativeAuthResolversRef.current = pendingNativeAuthResolversRef.current.filter(
-          fn => fn !== finish
-        );
-        finish(null);
-      });
+      getNativeOAuthConfig()
+        .then((cfg) =>
+          cfg.pkceEnabled
+            ? startNativePkceOAuth(GOOGLE_OAUTH_SCOPES, { hint, prompt: 'select_account' })
+            : openAndroidOAuthBrowser({ hint, prompt: 'select_account' })
+        )
+        .catch((err) => {
+          console.error('Failed to open Android OAuth browser', err);
+          pendingNativeAuthResolversRef.current = pendingNativeAuthResolversRef.current.filter(
+            fn => fn !== finish
+          );
+          finish(null);
+        });
     });
   }, [requestAccessToken]);
 
@@ -353,6 +368,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     googleLogout();
+    clearNativeTokens();
     setToken(null);
     setPersonalFolderId(null);
     setActiveFolderId(null);

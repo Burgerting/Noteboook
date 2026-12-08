@@ -104,28 +104,33 @@ public class StickyNoteWidgetProvider extends AppWidgetProvider {
         String rawContent = note.optString("content", "");
         String formattedBody = StickyNoteStore.formatMarkdownForWidget(rawContent);
         if (formattedBody.isEmpty()) {
-            formattedBody = "（尚無快取內容，點擊開啟SyncApp讀取／編輯）";
+            formattedBody = "（尚無快取內容，點擊直接在桌面輸入／編輯）";
         }
-        String modifiedLabel = formatModifiedTime(note.optString("modifiedTime", ""));
+        boolean isPending = note.optBoolean("pendingSync", false);
+        String syncStatusText = note.optString("syncStatusText", "");
+        String modifiedLabel = (isPending && !syncStatusText.isEmpty())
+            ? syncStatusText
+            : formatModifiedTime(note.optString("modifiedTime", ""));
 
         views.setTextViewText(R.id.widget_title, title);
         views.setTextViewText(R.id.widget_folder_badge, folderName.isEmpty() ? "筆記" : folderName);
         views.setTextViewText(R.id.widget_body, formattedBody);
         views.setTextViewText(R.id.widget_updated_at, modifiedLabel);
 
-        Intent openIntent = new Intent(context, MainActivity.class);
-        openIntent.setAction("com.eating.syncapp.ACTION_OPEN_NOTE_" + appWidgetId);
-        openIntent.putExtra(EXTRA_OPEN_NOTE_ID, noteId);
-        openIntent.putExtra(EXTRA_OPEN_FOLDER_ID, folderId);
-        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent editIntent = new Intent(context, StickyNoteEditActivity.class);
+        editIntent.setAction("com.eating.syncapp.ACTION_EDIT_NOTE_" + appWidgetId);
+        editIntent.putExtra(StickyNoteEditActivity.EXTRA_EDIT_NOTE_ID, noteId);
+        editIntent.putExtra(StickyNoteEditActivity.EXTRA_EDIT_FOLDER_ID, folderId);
+        editIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
 
-        PendingIntent openPendingIntent = PendingIntent.getActivity(
+        PendingIntent editPendingIntent = PendingIntent.getActivity(
             context,
             appWidgetId * 10 + 2,
-            openIntent,
+            editIntent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
-        views.setOnClickPendingIntent(R.id.widget_root, openPendingIntent);
+        views.setOnClickPendingIntent(R.id.widget_root, editPendingIntent);
+        views.setOnClickPendingIntent(R.id.widget_body, editPendingIntent);
 
         manager.updateAppWidget(appWidgetId, views);
     }

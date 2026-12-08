@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { useGoogleLogin } from '@react-oauth/google';
 import { useAuth, GOOGLE_OAUTH_SCOPES } from '../store/AuthContext';
-import { isAndroidNativeApp, openAndroidOAuthBrowser } from '../lib/nativeAuth';
+import {
+  getNativeOAuthConfig,
+  isAndroidNativeApp,
+  openAndroidOAuthBrowser,
+  startNativePkceOAuth,
+} from '../lib/nativeAuth';
 import { LogIn } from 'lucide-react';
 
 export default function Login() {
@@ -23,7 +28,12 @@ export default function Login() {
       return;
     }
     const hint = localStorage.getItem('google_login_hint') || undefined;
-    openAndroidOAuthBrowser({ hint })
+    getNativeOAuthConfig()
+      .then((cfg) =>
+        cfg.pkceEnabled
+          ? startNativePkceOAuth(GOOGLE_OAUTH_SCOPES, { hint, prompt: 'consent' })
+          : openAndroidOAuthBrowser({ hint })
+      )
       .then(() => {
         setAndroidNotice('已在系統瀏覽器開啟 Google 登入頁，完成授權後將自動返回 SyncApp；若未跳轉可再點擊按鈕重試');
       })

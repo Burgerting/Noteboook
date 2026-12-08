@@ -38,7 +38,18 @@ interface StickyNoteWidgetPluginInterface {
     title: string;
     content: string;
     modifiedTime?: string;
+    clearPending?: boolean;
   }): Promise<void>;
+  getPendingNotes(): Promise<{
+    notes: Array<{
+      id: string;
+      folderId?: string;
+      folderName?: string;
+      title?: string;
+      content?: string;
+      modifiedTime?: string;
+    }>;
+  }>;
   removeNote(options: { noteId: string }): Promise<void>;
   getPendingOpenNote(): Promise<WidgetOpenPayload>;
   getWidgetBindings(): Promise<{ bindings: WidgetBinding[] }>;
@@ -83,12 +94,33 @@ export async function updateWidgetNoteContent(options: {
   title: string;
   content: string;
   modifiedTime?: string;
+  clearPending?: boolean;
 }): Promise<void> {
   if (!isAndroidNativeWidgetAvailable()) return;
   try {
     await StickyNoteWidget.updateNoteContent(options);
   } catch (err) {
     console.warn('updateWidgetNoteContent failed:', err);
+  }
+}
+
+export async function getPendingWidgetNotes(): Promise<
+  Array<{
+    id: string;
+    folderId?: string;
+    folderName?: string;
+    title?: string;
+    content?: string;
+    modifiedTime?: string;
+  }>
+> {
+  if (!isAndroidNativeWidgetAvailable()) return [];
+  try {
+    const res = await StickyNoteWidget.getPendingNotes();
+    return Array.isArray(res?.notes) ? res.notes : [];
+  } catch (err) {
+    console.warn('getPendingWidgetNotes failed:', err);
+    return [];
   }
 }
 

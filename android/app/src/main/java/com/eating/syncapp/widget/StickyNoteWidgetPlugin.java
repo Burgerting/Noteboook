@@ -72,15 +72,29 @@ public class StickyNoteWidgetPlugin extends Plugin {
         String title = call.getString("title", "");
         String content = call.getString("content", "");
         String modifiedTime = call.getString("modifiedTime", "");
+        Boolean clearPendingObj = call.getBoolean("clearPending", true);
+        boolean clearPending = clearPendingObj == null || clearPendingObj;
 
         if (noteId == null || noteId.isEmpty()) {
             call.resolve();
             return;
         }
 
-        StickyNoteStore.upsertNoteContent(getContext(), noteId, folderId, folderName, title, content, modifiedTime);
+        StickyNoteStore.upsertNoteContent(getContext(), noteId, folderId, folderName, title, content, modifiedTime, clearPending);
         StickyNoteWidgetProvider.updateWidgetsForNote(getContext(), noteId);
         call.resolve();
+    }
+
+    @PluginMethod
+    public void getPendingNotes(PluginCall call) {
+        List<JSONObject> pending = StickyNoteStore.getPendingNotes(getContext());
+        JSArray arr = new JSArray();
+        for (JSONObject n : pending) {
+            arr.put(n);
+        }
+        JSObject res = new JSObject();
+        res.put("notes", arr);
+        call.resolve(res);
     }
 
     @PluginMethod
@@ -137,7 +151,7 @@ public class StickyNoteWidgetPlugin extends Plugin {
         }
 
         Context ctx = getContext();
-        StickyNoteStore.upsertNoteContent(ctx, noteId, folderId, folderName, title, content, modifiedTime);
+        StickyNoteStore.upsertNoteContent(ctx, noteId, folderId, folderName, title, content, modifiedTime, false);
 
         JSObject res = new JSObject();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
