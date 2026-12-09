@@ -1,10 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { syncAllAccountingRecords, saveMonthAccountingRecords, getFixedExpenses, getInstallments, getChartOptions, saveChartOptions, getQuickExpenseTextWithMeta, getQuickExpenseArchiveText, saveQuickExpenseText } from '../../lib/accountingSync';
-import type { ChartOption } from '../../lib/accountingSync';
+import {
+  syncAllAccountingRecordsWithStats,
+  loadAccountingSettingsIncremental,
+  getCachedAccountingSnapshot,
+  clearLocalAccountingCache,
+  saveMonthAccountingRecords,
+  saveChartOptions,
+  getQuickExpenseTextWithMeta,
+  getQuickExpenseArchiveText,
+  saveQuickExpenseText,
+} from '../../lib/accountingSync';
+import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats } from '../../lib/accountingSync';
 import EditRecordModal from './EditRecordModal';
-import type { FixedExpense, Installment } from '../../lib/accountingSync';
-import type { AccountingRecord } from '../../lib/accountingSync';
 import { PieChart as RePieChart, Pie, Cell, Tooltip as PieTooltip, ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, Tooltip as LineTooltip } from 'recharts';
 import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History } from 'lucide-react';
 import FixedExpensesModal from './FixedExpensesModal';
@@ -14,7 +22,23 @@ import { isAndroidNativeApp } from '../../lib/nativeAuth';
 import { getQuickAccountingWidgetState, pinQuickAccountingWidget, syncQuickAccountingToWidget } from '../../lib/quickAccountingWidget';
 
 
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
+const DISTINCT_COLORS = [
+  '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4',
+  '#f97316', '#84cc16', '#ec4899', '#14b8a6', '#6366f1', '#eab308',
+  '#fb7185', '#0ea5e9', '#d946ef', '#34d399', '#dc2626', '#818cf8',
+  '#ca8a04', '#2dd4bf', '#a855f7', '#65a30d', '#f472b6', '#38bdf8',
+];
+
+function getDistinctColor(index: number): string {
+  const idx = Math.max(0, Math.floor(index));
+  if (idx < DISTINCT_COLORS.length) {
+    return DISTINCT_COLORS[idx];
+  }
+  const hue = Math.round(((idx * 137.508) + 23) % 360);
+  const sat = 70 + (idx % 3) * 8;
+  const light = 52 + ((idx >> 1) % 3) * 8;
+  return `hsl(${hue}, ${sat}%, ${light}%)`;
+}
 
 export default function AccountingApp() {
   const { token, activeFolderId: folderId, personalFolderId, sharedFolders, userInfo } = useAuth();
@@ -37,6 +61,7 @@ export default function AccountingApp() {
   const [newOptionMatchType, setNewOptionMatchType] = useState<'category'|'note'>('note');
   const [editingRecord, setEditingRecord] = useState<AccountingRecord | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [syncStats, setSyncStats] = useState<SyncRunStats | null>(null);
   const [isFixedExpensesModalOpen, setIsFixedExpensesModalOpen] = useState(false);
   const [isInstallmentsModalOpen, setIsInstallmentsModalOpen] = useState(false);
   const [isFormExpanded, setIsFormExpanded] = useState(false);
@@ -98,27 +123,27 @@ export default function AccountingApp() {
     });
   };
 
-  const loadData = async (silent = false, resetLocal = false) => {
+  const loadData = async (silent = false, resetLocal = false, forceFull = false) => {
     if (!token || !folderId) return;
     if (!silent) setIsLoading(true);
     try {
-      const syncedRecords = await syncAllAccountingRecords(
-        token,
-        folderId,
-        resetLocal ? [] : recordsRef.current
-      );
-      setRecords(syncedRecords);
-      const [fixedRes, instsRes, optionsRes] = await Promise.allSettled([
-        getFixedExpenses(token, folderId),
-        getInstallments(token, folderId),
-        getChartOptions(token, folderId),
+      if (forceFull) {
+        clearLocalAccountingCache(folderId);
+      }
+      const [syncRes, settingsRes] = await Promise.all([
+        syncAllAccountingRecordsWithStats(
+          token,
+          folderId,
+          resetLocal ? [] : recordsRef.current,
+          { forceFull }
+        ),
+        loadAccountingSettingsIncremental(token, folderId, forceFull),
       ]);
-      if (fixedRes.status === 'fulfilled') setFixedExpenses(fixedRes.value);
-      else console.error('Failed to load fixedExpenses', fixedRes.reason);
-      if (instsRes.status === 'fulfilled') setInstallments(instsRes.value);
-      else console.error('Failed to load installments', instsRes.reason);
-      if (optionsRes.status === 'fulfilled') setChartOptions(optionsRes.value);
-      else console.error('Failed to load chartOptions', optionsRes.reason);
+      setRecords(syncRes.records);
+      setSyncStats(syncRes.stats);
+      setFixedExpenses(settingsRes.fixedExpenses);
+      setInstallments(settingsRes.installments);
+      setChartOptions(settingsRes.chartOptions);
       lastSyncAtRef.current = Date.now();
     } catch (e) {
       console.error(e);
@@ -170,15 +195,28 @@ export default function AccountingApp() {
   };
 
   useEffect(() => {
-    setRecords([]);
-    recordsRef.current = [];
+    const snap = folderId ? getCachedAccountingSnapshot(folderId) : null;
+    if (snap && snap.records.length > 0) {
+      setRecords(snap.records);
+      recordsRef.current = snap.records;
+      setFixedExpenses(snap.fixedExpenses);
+      setInstallments(snap.installments);
+      setChartOptions(snap.chartOptions);
+    } else {
+      setRecords([]);
+      recordsRef.current = [];
+      setFixedExpenses([]);
+      setInstallments([]);
+      setChartOptions([]);
+    }
+    setSyncStats(null);
     setSelectedCategory(null);
     setExpandedRecordIds(new Set());
     setIsQuickTextLoaded(false);
     setQuickTextStatus('');
     setIsQuickArchiveOpen(false);
     setQuickArchiveText('');
-    loadData(false, true);
+    loadData(false, !(snap && snap.records.length > 0), false);
     if (isAndroidApp) {
       syncQuickTextWithNativeWidget();
     }
@@ -692,7 +730,7 @@ export default function AccountingApp() {
           id: opt.id,
           key: opt.keyword,
           label: opt.keyword,
-          color: COLORS[chartOptions.findIndex(o => o.id === opt.id) % COLORS.length],
+          color: getDistinctColor(chartOptions.findIndex(o => o.id === opt.id)),
           match: (r: AccountingRecord) => matchesChartOption(r, opt),
         }))
       : selectedCategory
@@ -700,7 +738,7 @@ export default function AccountingApp() {
             id: `cat-${selectedCategory}`,
             key: selectedCategory,
             label: `${selectedCategory}（佔比選取）`,
-            color: COLORS[Math.max(0, pieData.findIndex(p => p.name === selectedCategory)) % COLORS.length],
+            color: getDistinctColor(Math.max(0, pieData.findIndex(p => p.name === selectedCategory))),
             match: (r: AccountingRecord) => r.category === selectedCategory,
           }]
         : [];
@@ -855,10 +893,31 @@ export default function AccountingApp() {
                 </button>
               </div>
             </div>
-            <button className="btn btn-ghost" onClick={() => loadData(false)} disabled={isLoading}>
-              <RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />
-              {isLoading ? '同步中...' : 'Sync (讀取全部帳本)'}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <button className="btn btn-ghost" onClick={() => loadData(false, false, false)} disabled={isLoading}>
+                <RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />
+                {isLoading ? '同步中...' : '增量同步'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => loadData(false, true, true)}
+                disabled={isLoading}
+                title="清除本機快取並完整重抓全部月份"
+                style={{ fontSize: '0.8rem', padding: '0.4rem 0.65rem', color: 'var(--text-secondary)' }}
+              >
+                完整重抓
+              </button>
+              {syncStats && (
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', padding: '0.2rem 0.5rem', borderRadius: '999px', backgroundColor: 'rgba(255,255,255,0.06)' }}>
+                  {syncStats.mode === 'full'
+                    ? `已完整同步 ${syncStats.totalFiles} 檔`
+                    : syncStats.downloadedFiles === 0
+                      ? `已是最新 (快取 ${syncStats.totalFiles} 檔)`
+                      : `已增量更新 ${syncStats.downloadedFiles}/${syncStats.totalFiles} 檔`}
+                </span>
+              )}
+            </div>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             
@@ -1106,7 +1165,7 @@ export default function AccountingApp() {
                 <text
                   x={x}
                   y={y}
-                  fill={COLORS[index % COLORS.length]}
+                  fill={getDistinctColor(index)}
                   textAnchor={x > cx ? 'start' : 'end'}
                   dominantBaseline="central"
                   fontSize={isMobile ? 11 : 12}
@@ -1137,7 +1196,7 @@ export default function AccountingApp() {
                         return (
                           <Cell 
                             key={`cell-${entry.name}`} 
-                            fill={COLORS[idx % COLORS.length]}
+                            fill={getDistinctColor(idx)}
                             fillOpacity={isDimmed ? 0.25 : 1}
                             stroke={isSelected ? '#ffffff' : 'none'}
                             strokeWidth={isSelected ? 2 : 0}
@@ -1178,7 +1237,7 @@ export default function AccountingApp() {
                       }}
                     >
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', maxWidth: '100%', minWidth: 0 }}>
-                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0, backgroundColor: COLORS[idx % COLORS.length] }} />
+                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0, backgroundColor: getDistinctColor(idx) }} />
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{entry.name}</span>
                       </span>
                       <span style={{ color: 'var(--text-secondary)', fontSize: '0.7rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
@@ -1219,7 +1278,7 @@ export default function AccountingApp() {
             {chartOptions.map((opt, i) => (
               <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', backgroundColor: 'rgba(255,255,255,0.1)', padding: '0.2rem 0.5rem', borderRadius: '1rem', fontSize: '0.8rem', cursor: 'pointer' }}>
                 <input type="checkbox" checked={opt.enabled} onChange={() => handleToggleChartOption(opt.id)} style={{ margin: 0 }} />
-                <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: opt.enabled ? COLORS[i % COLORS.length] : 'gray' }} />
+                <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: opt.enabled ? getDistinctColor(i) : 'gray' }} />
                 <span style={{ color: opt.enabled ? 'inherit' : 'gray' }}>{opt.keyword} ({opt.matchType === 'category' ? '分類' : '備註'})</span>
                 <button type="button" onClick={(e) => { e.preventDefault(); handleRemoveChartOption(opt.id); }} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: 0, marginLeft: '0.25rem' }}>&times;</button>
               </label>

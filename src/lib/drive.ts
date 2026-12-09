@@ -30,6 +30,7 @@ export interface DriveFile {
   name: string;
   mimeType: string;
   modifiedTime?: string;
+  md5Checksum?: string;
 }
 
 interface MockFile {
@@ -128,7 +129,7 @@ export async function listFilesInFolder(token: string, folderId: string): Promis
   }
 
   const query = `'${folderId}' in parents and trashed = false`;
-  const url = `${DRIVE_API_URL}?q=${encodeURIComponent(query)}&pageSize=1000&fields=files(id,name,mimeType,modifiedTime)&orderBy=modifiedTime desc&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+  const url = `${DRIVE_API_URL}?q=${encodeURIComponent(query)}&pageSize=1000&fields=files(id,name,mimeType,modifiedTime,md5Checksum)&orderBy=modifiedTime desc&supportsAllDrives=true&includeItemsFromAllDrives=true`;
   
   const response = await fetchWithAuth(url, token);
   const data = await response.json();
@@ -310,7 +311,7 @@ export async function createFile(
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
   form.append('file', new Blob([content], { type: mimeType }));
 
-  const url = `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,mimeType,modifiedTime`;
+  const url = `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,mimeType,modifiedTime,md5Checksum`;
   
   const response = await fetchWithAuth(url, token, {
     method: 'POST',
@@ -346,7 +347,7 @@ export async function updateFile(
     }
   }
 
-  const url = `${DRIVE_UPLOAD_URL}/${fileId}?uploadType=media&fields=id,name,mimeType,modifiedTime`;
+  const url = `${DRIVE_UPLOAD_URL}/${fileId}?uploadType=media&fields=id,name,mimeType,modifiedTime,md5Checksum`;
   
   const response = await fetchWithAuth(url, token, {
     method: 'PATCH',
