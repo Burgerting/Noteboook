@@ -328,11 +328,11 @@ export default function AccountingApp() {
       if (res.supported && res.requested) {
         setQuickTextStatus('已送出桌面「文字快速記帳」小工具釘選請求！');
       } else {
-        setQuickTextStatus('請長按手機桌面空白處 →「小工具」→ 拖曳「SyncApp 文字快速記帳」');
+        setQuickTextStatus('請長按手機桌面空白處 →「小工具」→ 拖曳「JunHouse 文字快速記帳」');
       }
     } catch (e) {
       console.error('Failed to pin quick accounting widget', e);
-      setQuickTextStatus('請長按手機桌面空白處 →「小工具」→ 新增「SyncApp 文字快速記帳」');
+      setQuickTextStatus('請長按手機桌面空白處 →「小工具」→ 新增「JunHouse 文字快速記帳」');
     }
   };
 

@@ -128,7 +128,7 @@ function MainApp() {
             WebkitTextFillColor: 'transparent',
             letterSpacing: '-0.05em'
           }}>
-            SyncApp
+            JunHouse
           </h1>
         </div>
 
@@ -217,7 +217,7 @@ function MainApp() {
             >
               <Menu size={22} />
             </button>
-            <span className="mobile-brand-title">SyncApp</span>
+            <span className="mobile-brand-title">JunHouse</span>
             <button className="btn btn-ghost top-navbar-logout-mobile" onClick={logout}>
               <LogOut size={16} /> 登出
             </button>

@@ -1,12 +1,12 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">SyncApp</string>
-    <string name="title_activity_main">SyncApp</string>
+    <string name="app_name">JunHouse</string>
+    <string name="title_activity_main">JunHouse</string>
     <string name="package_name">com.eating.syncapp</string>
     <string name="custom_url_scheme">com.eating.syncapp</string>
-    <string name="widget_sticky_note_label">SyncApp 便利貼</string>
+    <string name="widget_sticky_note_label">JunHouse 便利貼</string>
     <string name="widget_sticky_note_desc">釘選指定便條紙到桌面，可放置多張不同便利貼</string>
-    <string name="widget_quick_accounting_label">SyncApp 文字快速記帳</string>
+    <string name="widget_quick_accounting_label">JunHouse 文字快速記帳</string>
     <string name="widget_quick_accounting_desc">釘選文字快速記帳到桌面，點一下直接懸浮編輯並同步至 Google Drive</string>
     <string name="android_oauth_client_id" translatable="false">255469969680-tm22t5q37903i9d0pi15n2f6lbcoflus.apps.googleusercontent.com</string>
 </resources>

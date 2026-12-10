@@ -75,7 +75,7 @@ export default function AndroidOAuthBridge() {
             Google 授權成功
           </h1>
           <p style={{ marginBottom: '1.5rem', color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-            正在跳轉回 SyncApp；若幾秒後未自動切換，請點擊下方按鈕返回 App。
+            正在跳轉回 JunHouse；若幾秒後未自動切換，請點擊下方按鈕返回 App。
           </p>
           <a
             href={returnUrls.intentUrl}
@@ -89,7 +89,7 @@ export default function AndroidOAuthBridge() {
             }}
           >
             <ExternalLink size={18} />
-            返回 SyncApp 完成登入
+            返回 JunHouse 完成登入
           </a>
           <a
             href={returnUrls.customSchemeUrl}
@@ -108,10 +108,10 @@ export default function AndroidOAuthBridge() {
       ) : (
         <>
           <h1 style={{ fontSize: '1.35rem', marginBottom: '0.75rem' }}>
-            SyncApp Android 登入授權
+            JunHouse Android 登入授權
           </h1>
           <p style={{ marginBottom: '1.75rem', color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-            請在系統瀏覽器中完成 Google 帳號授權，授權成功後會自動返回 SyncApp。
+            請在系統瀏覽器中完成 Google 帳號授權，授權成功後會自動返回 JunHouse。
           </p>
 
           {errorMsg && (

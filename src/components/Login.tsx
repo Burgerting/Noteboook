@@ -35,7 +35,7 @@ export default function Login() {
           : openAndroidOAuthBrowser({ hint })
       )
       .then(() => {
-        setAndroidNotice('已在系統瀏覽器開啟 Google 登入頁，完成授權後將自動返回 SyncApp；若未跳轉可再點擊按鈕重試');
+        setAndroidNotice('已在系統瀏覽器開啟 Google 登入頁，完成授權後將自動返回 JunHouse；若未跳轉可再點擊按鈕重試');
       })
       .catch((err) => {
         console.error('Failed to launch Android OAuth browser:', err);
@@ -45,7 +45,7 @@ export default function Login() {
 
   return (
     <div className="glass-panel" style={{ padding: '3rem', textAlign: 'center', maxWidth: '400px', margin: '0 auto', marginTop: '10vh' }}>
-      <h1 style={{ marginBottom: '1rem' }}>雲端同步應用程式</h1>
+      <h1 style={{ marginBottom: '1rem' }}>JunHouse</h1>
       <p style={{ marginBottom: '2rem' }}>登入您的 Google 帳戶，安全地同步您的記事與記帳資料。</p>
       
       <button className="btn btn-primary" onClick={handleLoginClick} style={{ width: '100%', padding: '0.75rem' }}>

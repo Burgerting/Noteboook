@@ -171,7 +171,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
         colorTheme: 'yellow',
       });
       if (!res.supported || !res.requested) {
-        alert('您的手機桌面不支援自動釘選，請長按手機桌面 → 小工具 → 新增「SyncApp 便利貼」並選擇此筆記！');
+        alert('您的手機桌面不支援自動釘選，請長按手機桌面 → 小工具 → 新增「JunHouse 便利貼」並選擇此筆記！');
       } else {
         setTimeout(() => {
           refreshPinnedSet();
@@ -179,7 +179,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
       }
     } catch (err) {
       console.error('Pin widget failed:', err);
-      alert('無法釘選便利貼，請改由手機桌面長按新增「SyncApp 便利貼」小工具。');
+      alert('無法釘選便利貼，請改由手機桌面長按新增「JunHouse 便利貼」小工具。');
     }
   };
 

@@ -51,7 +51,7 @@ function getMockFiles(): MockFile[] {
         name: 'Welcome.md',
         mimeType: 'text/markdown',
         modifiedTime: new Date().toISOString(),
-        content: '# Welcome to SyncApp\n\nThis is a local demo note. You can edit or delete this note, or create a new one.',
+        content: '# Welcome to JunHouse\n\nThis is a local demo note. You can edit or delete this note, or create a new one.',
         folderId: 'mock-personal-folder'
       },
       {

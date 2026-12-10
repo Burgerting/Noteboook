@@ -79,8 +79,8 @@ export default defineConfig({
       },
       includeAssets: ['apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-192x192.png', 'pwa-maskable-512x512.png'],
       manifest: {
-        name: 'Drive SyncApp',
-        short_name: 'SyncApp',
+        name: 'JunHouse',
+        short_name: 'JunHouse',
         description: 'Google Drive synchronized notes and accounting app',
         theme_color: '#0f172a',
         background_color: '#0f172a',
