@@ -681,6 +681,23 @@ export default function AccountingApp() {
     }
   };
 
+  const handleMarkGroupNotDuplicate = async (groupRecords: AccountingRecord[]) => {
+    if (groupRecords.length < 2) return;
+    const targetIds = new Set(groupRecords.map(r => r.id));
+    const affectedMonths = new Set(groupRecords.map(r => r.date.substring(0, 7)));
+    const ts = Date.now();
+    const updatedRecords = records.map(r =>
+      targetIds.has(r.id) ? { ...r, dedupIgnored: true, timestamp: ts } : r
+    );
+    setRecords(updatedRecords);
+    if (token && folderId) {
+      for (const ym of affectedMonths) {
+        const monthRecs = updatedRecords.filter(r => r.date.startsWith(ym));
+        await saveMonthAccountingRecords(token, folderId, ym, monthRecs);
+      }
+    }
+  };
+
   const activeRecords = [...records.filter(r => !r.isDeleted), ...dynamicFixedRecords];
   
   const getRecordSearchableText = (r: AccountingRecord) => {
@@ -899,7 +916,7 @@ export default function AccountingApp() {
 
   // Duplicate groups among active general records matching (date, type, amount, category)
   const duplicateMap = new Map<string, AccountingRecord[]>();
-  activeRecords.filter(r => !r.isFixed).forEach(r => {
+  activeRecords.filter(r => !r.isFixed && !r.dedupIgnored).forEach(r => {
     const key = `${r.date}|${r.type}|${r.amount}|${r.category}`;
     const arr = duplicateMap.get(key) || [];
     arr.push(r);
@@ -1797,14 +1814,24 @@ export default function AccountingApp() {
                     <strong style={{ fontSize: '0.9rem' }}>
                       {grp[0].date} · {grp[0].category} · ${grp[0].amount.toLocaleString()}（共 {grp.length} 筆）
                     </strong>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      style={{ padding: '0.25rem 0.6rem', fontSize: '0.76rem' }}
-                      onClick={() => handleDeduplicateGroup(grp)}
-                    >
-                      保留最佳一筆、刪除其餘 {grp.length - 1} 筆
-                    </button>
+                    <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ padding: '0.25rem 0.6rem', fontSize: '0.76rem', border: '1px solid var(--border-color)' }}
+                        onClick={() => handleMarkGroupNotDuplicate(grp)}
+                      >
+                        標記非重複（不再提醒）
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ padding: '0.25rem 0.6rem', fontSize: '0.76rem' }}
+                        onClick={() => handleDeduplicateGroup(grp)}
+                      >
+                        保留最佳一筆、刪除其餘 {grp.length - 1} 筆
+                      </button>
+                    </div>
                   </div>
                   {grp.map(item => (
                     <div key={item.id} style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', paddingLeft: '0.4rem' }}>

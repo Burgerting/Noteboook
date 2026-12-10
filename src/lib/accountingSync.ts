@@ -21,6 +21,7 @@ export interface AccountingRecord {
   isCreditCard?: boolean;
   creator?: string;
   isDeleted?: boolean;
+  dedupIgnored?: boolean;
 }
 
 export interface ChartOption {
