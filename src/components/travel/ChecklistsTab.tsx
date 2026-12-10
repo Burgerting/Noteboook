@@ -286,7 +286,7 @@ export default function ChecklistsTab({ trip, onUpdate }: Props) {
                     alignItems: 'center',
                     justifyContent: 'center',
                     cursor: 'pointer',
-                    color: '#fff',
+                    color: 'var(--text-on-accent)',
                     padding: 0
                   }}
                   onClick={() => handleToggleItem(item.id)}

@@ -238,7 +238,7 @@ export default function InstallmentsModal({ isOpen, onClose, token, folderId }: 
               return (
                 <div key={inst.id} style={{ 
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.75rem', 
-                  backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '0.5rem' 
+                  backgroundColor: 'var(--bg-subtle)', borderRadius: '0.5rem' 
                 }}>
                   <div>
                     <strong style={{ display: 'block' }}>{inst.category} - {inst.note || '未命名項目'}</strong>

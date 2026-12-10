@@ -1523,7 +1523,7 @@ export default function AccountingApp() {
                             key={`cell-${entry.name}`} 
                             fill={getDistinctColor(idx)}
                             fillOpacity={isDimmed ? 0.25 : 1}
-                            stroke={isSelected ? '#ffffff' : 'none'}
+                            stroke={isSelected ? 'var(--text-primary)' : 'none'}
                             strokeWidth={isSelected ? 2 : 0}
                             style={{ cursor: 'pointer' }}
                           />

@@ -82,8 +82,8 @@ export default defineConfig({
         name: 'JunHouse',
         short_name: 'JunHouse',
         description: 'Google Drive synchronized notes and accounting app',
-        theme_color: '#0f172a',
-        background_color: '#0f172a',
+        theme_color: '#D9C7A8',
+        background_color: '#D9C7A8',
         display: 'standalone',
         icons: [
           {

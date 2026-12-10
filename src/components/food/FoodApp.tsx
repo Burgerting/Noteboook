@@ -303,7 +303,7 @@ export default function FoodApp() {
                   target="_blank" 
                   rel="noopener noreferrer"
                   className="btn btn-ghost"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.1rem', color: '#3b82f6' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.1rem', color: 'var(--accent-primary)' }}
                 >
                   <MapPin size={20} /> 在 Google Maps 查看
                 </a>
@@ -347,21 +347,21 @@ export default function FoodApp() {
             <h2>新增 / 匯入餐廳清單</h2>
             
             {/* Premium Guide UI */}
-            <div style={{ background: '#faf6f0', borderRadius: '16px', padding: '1rem', marginBottom: '1.5rem', color: '#5a4a42' }}>
+            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '1rem', marginBottom: '1.5rem', color: 'var(--text-primary)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
-                <div style={{ background: '#f5dcb3', padding: '0.75rem', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Map size={24} color="#d97736" />
+                <div style={{ background: 'var(--accent-soft)', padding: '0.75rem', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Map size={24} color="var(--accent-primary)" />
                 </div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '0.2rem' }}>Google 地圖儲存清單</div>
-                  <div style={{ fontSize: '0.85rem', opacity: 0.8 }}>匯入 Google Takeout 匯出的地圖清單 CSV 檔案</div>
+                  <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>匯入 Google Takeout 匯出的地圖清單 CSV 檔案</div>
                 </div>
               </div>
 
-              <div style={{ borderTop: '1px solid rgba(0,0,0,0.05)', paddingTop: '0.5rem' }}>
+              <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.5rem' }}>
                 <button 
                   onClick={() => setIsGuideOpen(!isGuideOpen)}
-                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'transparent', border: 'none', padding: '0.5rem 0', cursor: 'pointer', color: '#5a4a42', fontWeight: '500', fontSize: '0.95rem' }}
+                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'transparent', border: 'none', padding: '0.5rem 0', cursor: 'pointer', color: 'var(--text-primary)', fontWeight: '500', fontSize: '0.95rem' }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <HelpCircle size={18} /> 如何取得 Google 地圖清單？
@@ -370,9 +370,9 @@ export default function FoodApp() {
                 </button>
 
                 {isGuideOpen && (
-                  <div style={{ padding: '0.5rem 0.5rem 0.5rem 1.8rem', fontSize: '0.9rem', lineHeight: '1.6', opacity: 0.9 }}>
+                  <div style={{ padding: '0.5rem 0.5rem 0.5rem 1.8rem', fontSize: '0.9rem', lineHeight: '1.6', color: 'var(--text-secondary)' }}>
                     <ol style={{ margin: 0, padding: 0, paddingLeft: '1rem' }}>
-                      <li style={{ marginBottom: '0.5rem' }}>前往 Google Takeout (<a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer" style={{ color: '#d97736', textDecoration: 'underline' }}>takeout.google.com</a>)</li>
+                      <li style={{ marginBottom: '0.5rem' }}>前往 Google Takeout (<a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>takeout.google.com</a>)</li>
                       <li style={{ marginBottom: '0.5rem' }}>點擊「取消全選」</li>
                       <li style={{ marginBottom: '0.5rem' }}>往下捲動，只勾選「<b>已儲存</b>」(在 Google 搜尋和地圖中已儲存連結的集合)</li>
                       <li style={{ marginBottom: '0.5rem' }}>點開「多種格式」按鈕，確認匯出格式已選擇為 <b>CSV</b></li>
@@ -402,7 +402,7 @@ export default function FoodApp() {
                 type="text" 
                 value={importName} 
                 onChange={e => setImportName(e.target.value)} 
-                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-dark)', color: 'var(--text-primary)' }}
+                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
               />
             </div>
 
@@ -413,7 +413,7 @@ export default function FoodApp() {
                 onChange={e => setImportText(e.target.value)} 
                 rows={10}
                 placeholder="在此貼上多筆餐廳名稱..."
-                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-dark)', color: 'var(--text-primary)', resize: 'vertical' }}
+                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)', resize: 'vertical' }}
               />
             </div>
 

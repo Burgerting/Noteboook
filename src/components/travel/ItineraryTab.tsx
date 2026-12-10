@@ -86,7 +86,7 @@ export default function ItineraryTab({ trip, onUpdate }: Props) {
               borderRadius: '20px',
               border: 'none',
               background: day.id === selectedDayId ? 'var(--accent-primary)' : 'var(--bg-card)',
-              color: day.id === selectedDayId ? '#fff' : 'var(--text-primary)',
+              color: day.id === selectedDayId ? 'var(--text-on-accent)' : 'var(--text-primary)',
               cursor: 'pointer',
               whiteSpace: 'nowrap',
               fontWeight: day.id === selectedDayId ? 600 : 400,
