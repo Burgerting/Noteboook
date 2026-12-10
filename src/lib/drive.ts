@@ -6,6 +6,7 @@ export const DRIVE_PATHS = {
   ACCOUNTING_MONTHLY: ['accounting', 'monthly'],
   ACCOUNTING_CARDS: ['accounting', 'credit_cards'],
   ACCOUNTING_SETTINGS: ['accounting', 'settings'],
+  ACCOUNTING_RECEIPTS: ['accounting', 'receipts'],
   ACCOUNTING_QUICK_TEXT: [] as readonly string[],
   TRAVEL_TRIPS: ['travel', 'trips'],
   TRAVEL_TEMPLATES: ['travel', 'templates'],
@@ -257,6 +258,37 @@ export async function readFileContent(token: string, fileId: string): Promise<st
   return await response.text();
 }
 
+export async function readFileAsObjectUrl(token: string, fileId: string): Promise<string> {
+  if (token === 'mock-token') {
+    const files = getMockFiles();
+    const file = files.find(f => f.id === fileId);
+    return file ? file.content : '';
+  }
+
+  const url = `${DRIVE_API_URL}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
+  const response = await fetchWithAuth(url, token);
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function uploadReceiptImage(
+  token: string,
+  rootFolderId: string,
+  file: File
+): Promise<{ fileId: string; fileName: string }> {
+  const receiptsFolderId = await ensureFolderPath(token, rootFolderId, DRIVE_PATHS.ACCOUNTING_RECEIPTS);
+  const cleanedName = file.name.replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_');
+  const safeName = `receipt_${Date.now()}_${cleanedName}`;
+  const created = await createFile(
+    token,
+    receiptsFolderId,
+    safeName,
+    file,
+    file.type || 'image/jpeg'
+  );
+  return { fileId: created.id, fileName: created.name };
+}
+
 // 3. Create a new text/json file
 export async function createFile(
   token: string, 
@@ -284,7 +316,7 @@ export async function createFile(
     }
 
     const newFile: MockFile = {
-      id: `mock-file-${Date.now()}`,
+      id: `mock-file-${crypto.randomUUID()}`,
       name,
       mimeType,
       modifiedTime: new Date().toISOString(),

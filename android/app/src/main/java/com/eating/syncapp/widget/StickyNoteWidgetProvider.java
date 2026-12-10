@@ -74,7 +74,7 @@ public class StickyNoteWidgetProvider extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_btn_config, configPendingIntent);
 
         if (binding == null || binding.optString("noteId", "").isEmpty()) {
-            views.setTextViewText(R.id.widget_title, "SyncApp 便利貼");
+            views.setTextViewText(R.id.widget_title, "JunHouse 便利貼");
             views.setTextViewText(R.id.widget_folder_badge, "未綁定");
             views.setTextViewText(R.id.widget_body, "點擊此便利貼選擇要顯示的筆記");
             views.setTextViewText(R.id.widget_updated_at, "可放置多張");
@@ -166,9 +166,9 @@ public class StickyNoteWidgetProvider extends AppWidgetProvider {
             bodyColor = Color.parseColor("#E2E8F0");
             mutedColor = Color.parseColor("#94A3B8");
         } else {
-            titleColor = Color.parseColor("#0F172A");
-            bodyColor = Color.parseColor("#1E293B");
-            mutedColor = Color.parseColor("#475569");
+            titleColor = Color.parseColor("#3D2C1E");
+            bodyColor = Color.parseColor("#3D2C1E");
+            mutedColor = Color.parseColor("#7A6A55");
         }
 
         views.setInt(R.id.widget_root, "setBackgroundResource", bgRes);

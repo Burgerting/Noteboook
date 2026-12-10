@@ -11,12 +11,22 @@ import {
   getQuickExpenseArchiveText,
   saveQuickExpenseText,
 } from '../../lib/accountingSync';
-import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats } from '../../lib/accountingSync';
+import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats, AccountItem } from '../../lib/accountingSync';
+import { DEFAULT_ACCOUNTS } from '../../lib/accountingSync';
+import { readFileAsObjectUrl, uploadReceiptImage } from '../../lib/drive';
+import {
+  buildExportSummary,
+  exportRecordsToCsv,
+  exportRecordsToExcel,
+  printRecordsReportPdf,
+} from '../../lib/accountingExport';
 import EditRecordModal from './EditRecordModal';
 import { PieChart as RePieChart, Pie, Cell, Tooltip as PieTooltip, ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, Tooltip as LineTooltip } from 'recharts';
-import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, ChevronLeft, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History, AlertTriangle, RotateCcw, X } from 'lucide-react';
+import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, ChevronLeft, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History, AlertTriangle, RotateCcw, X, Wallet, Download, Camera, FileSpreadsheet, Printer, Image as ImageIcon } from 'lucide-react';
 import FixedExpensesModal from './FixedExpensesModal';
 import InstallmentsModal from './InstallmentsModal';
+import AccountsModal from './AccountsModal';
+import AccountingReportTab from './AccountingReportTab';
 import CreditCardTab from './CreditCardTab';
 import { isAndroidNativeApp } from '../../lib/nativeAuth';
 import { getQuickAccountingWidgetState, pinQuickAccountingWidget, syncQuickAccountingToWidget } from '../../lib/quickAccountingWidget';
@@ -142,6 +152,7 @@ export default function AccountingApp() {
   const [records, setRecords] = useState<AccountingRecord[]>([]);
   const [fixedExpenses, setFixedExpenses] = useState<FixedExpense[]>([]);
   const [installments, setInstallments] = useState<Installment[]>([]);
+  const [accounts, setAccounts] = useState<AccountItem[]>(DEFAULT_ACCOUNTS);
   const [chartOptions, setChartOptions] = useState<ChartOption[]>([]);
   const [newChartOption, setNewChartOption] = useState('');
   const [newOptionMatchType, setNewOptionMatchType] = useState<'category'|'note'>('note');
@@ -152,6 +163,8 @@ export default function AccountingApp() {
   const [isFixedExpensesModalOpen, setIsFixedExpensesModalOpen] = useState(false);
   const [editingFixedId, setEditingFixedId] = useState<string | null>(null);
   const [isInstallmentsModalOpen, setIsInstallmentsModalOpen] = useState(false);
+  const [isAccountsModalOpen, setIsAccountsModalOpen] = useState(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [isFormExpanded, setIsFormExpanded] = useState(false);
   const [isFixedListExpanded, setIsFixedListExpanded] = useState(true);
   const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
@@ -176,6 +189,12 @@ export default function AccountingApp() {
   const [recordType, setRecordType] = useState<'expense'|'income'>('expense');
   const [category, setCategory] = useState('吃飯');
   const [isCustomCategory, setIsCustomCategory] = useState(false);
+  const [selectedAccount, setSelectedAccount] = useState('');
+  const [pendingReceiptFile, setPendingReceiptFile] = useState<File | null>(null);
+  const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
+  const receiptInputRef = useRef<HTMLInputElement>(null);
+  const [viewingReceipt, setViewingReceipt] = useState<{ url: string; name: string } | null>(null);
+  const [isLoadingReceiptUrl, setIsLoadingReceiptUrl] = useState(false);
   const [note, setNote] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -192,7 +211,7 @@ export default function AccountingApp() {
   });
   
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'general'|'credit_card'>('general');
+  const [activeTab, setActiveTab] = useState<'general'|'report'|'credit_card'>('general');
   const [expandedRecordIds, setExpandedRecordIds] = useState<Set<string>>(() => new Set());
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
@@ -237,6 +256,7 @@ export default function AccountingApp() {
       setFixedExpenses(settingsRes.fixedExpenses);
       setInstallments(settingsRes.installments);
       setChartOptions(settingsRes.chartOptions);
+      setAccounts(settingsRes.accounts);
       lastSyncAtRef.current = Date.now();
     } catch (e) {
       console.error(e);
@@ -296,6 +316,7 @@ export default function AccountingApp() {
       setFixedExpenses(snap.fixedExpenses);
       setInstallments(snap.installments);
       setChartOptions(snap.chartOptions);
+      setAccounts(snap.accounts);
       setHasLoadedOnce(true);
     } else {
       setRecords([]);
@@ -303,6 +324,7 @@ export default function AccountingApp() {
       setFixedExpenses([]);
       setInstallments([]);
       setChartOptions([]);
+      setAccounts(DEFAULT_ACCOUNTS);
       setHasLoadedOnce(false);
     }
     setSyncStats(null);
@@ -490,12 +512,22 @@ export default function AccountingApp() {
     e.preventDefault();
     if (!amount || isNaN(Number(amount))) return;
     
-    let type: 'income' | 'expense' = 'expense';
-    let isFixed = false;
-    let isCreditCard = false;
-    
-    if (recordType === 'income') {
-      type = 'income';
+    const type: 'income' | 'expense' = recordType === 'income' ? 'income' : 'expense';
+    let receiptFileId: string | undefined;
+    let receiptFileName: string | undefined;
+
+    if (pendingReceiptFile && token && folderId) {
+      setIsUploadingReceipt(true);
+      try {
+        const uploaded = await uploadReceiptImage(token, folderId, pendingReceiptFile);
+        receiptFileId = uploaded.fileId;
+        receiptFileName = uploaded.fileName;
+      } catch (err) {
+        console.error('Receipt upload failed:', err);
+        alert('發票照片上傳失敗，紀錄仍會先儲存。');
+      } finally {
+        setIsUploadingReceipt(false);
+      }
     }
     
     const newRecord: AccountingRecord = {
@@ -506,9 +538,12 @@ export default function AccountingApp() {
       category,
       note,
       timestamp: Date.now(),
-      isFixed,
-      isCreditCard,
-      creator: userInfo?.name || undefined
+      isFixed: false,
+      isCreditCard: false,
+      creator: userInfo?.name || undefined,
+      account: selectedAccount.trim() || undefined,
+      receiptFileId,
+      receiptFileName,
     };
     
     const targetMonth = date.substring(0, 7);
@@ -518,12 +553,39 @@ export default function AccountingApp() {
     // Reset form partially
     setAmount('');
     setNote('');
+    setPendingReceiptFile(null);
+    if (receiptInputRef.current) receiptInputRef.current.value = '';
     
     // Trigger save to target month file on Google Drive
     if (token && folderId) {
       const targetMonthRecords = updatedRecords.filter(r => r.date.startsWith(targetMonth));
       saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords);
     }
+  };
+
+  const handleOpenReceipt = async (r: AccountingRecord) => {
+    if (!r.receiptFileId || !token) return;
+    setIsLoadingReceiptUrl(true);
+    try {
+      const url = await readFileAsObjectUrl(token, r.receiptFileId);
+      if (!url) {
+        alert('找不到發票照片檔案');
+        return;
+      }
+      setViewingReceipt({ url, name: r.receiptFileName || `${r.date} ${r.category} 發票` });
+    } catch (err) {
+      console.error('Failed opening receipt:', err);
+      alert('無法載入發票照片，請稍後重試');
+    } finally {
+      setIsLoadingReceiptUrl(false);
+    }
+  };
+
+  const handleCloseReceipt = () => {
+    if (viewingReceipt?.url?.startsWith('blob:')) {
+      URL.revokeObjectURL(viewingReceipt.url);
+    }
+    setViewingReceipt(null);
   };
 
   // Dynamic Generation of Fixed Expenses & Installments
@@ -838,6 +900,22 @@ export default function AccountingApp() {
                   @{r.creator}
                 </span>
               )}
+              {r.account && (
+                <span style={{ flexShrink: 0, color: 'var(--text-secondary)', fontSize: '0.71rem', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)', padding: '0 5px', borderRadius: '4px' }}>
+                  {r.account}
+                </span>
+              )}
+              {r.receiptFileId && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => handleOpenReceipt(r)}
+                  disabled={isLoadingReceiptUrl}
+                  style={{ flexShrink: 0, padding: '1px 6px', fontSize: '0.72rem', color: 'var(--accent-primary)', border: '1px solid var(--border-color)', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                >
+                  <ImageIcon size={12} /> 發票照片
+                </button>
+              )}
               {isCollapsible && (
                 <button
                   type="button"
@@ -908,8 +986,13 @@ export default function AccountingApp() {
   const periodExpenses = recordsAfterTrendFilter.filter(r => r.type === 'expense');
   const periodIncomes = recordsAfterTrendFilter.filter(r => r.type === 'income');
 
-  const totalExpense = periodExpenses.reduce((sum, r) => sum + r.amount, 0);
-  const totalIncome = periodIncomes.reduce((sum, r) => sum + r.amount, 0);
+  const generalExpense = periodExpenses.filter(r => !r.isFixed).reduce((sum, r) => sum + r.amount, 0);
+  const fixedExpenseTotal = periodExpenses.filter(r => r.isFixed).reduce((sum, r) => sum + r.amount, 0);
+  const totalExpense = generalExpense + fixedExpenseTotal;
+
+  const positiveIncome = periodIncomes.filter(r => r.amount >= 0).reduce((sum, r) => sum + r.amount, 0);
+  const negativeIncome = periodIncomes.filter(r => r.amount < 0).reduce((sum, r) => sum + r.amount, 0);
+  const totalIncome = positiveIncome + negativeIncome;
   const selectedCategorySum = selectedCategory
     ? linkedRecords.reduce((sum, r) => sum + (r.type === 'expense' ? r.amount : 0), 0)
     : 0;
@@ -1084,7 +1167,7 @@ export default function AccountingApp() {
   return (
     <>
     {/* Tabs Navigation */}
-    <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+    <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem', flexWrap: 'wrap' }}>
       <button 
         onClick={() => setActiveTab('general')} 
         style={{ 
@@ -1095,6 +1178,17 @@ export default function AccountingApp() {
         }}
       >
         收支明細
+      </button>
+      <button 
+        onClick={() => setActiveTab('report')} 
+        style={{ 
+          background: 'none', border: 'none', padding: '0.5rem 1rem', fontSize: '1rem', cursor: 'pointer',
+          color: activeTab === 'report' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+          borderBottom: activeTab === 'report' ? '2px solid var(--accent-primary)' : '2px solid transparent',
+          fontWeight: activeTab === 'report' ? 'bold' : 'normal'
+        }}
+      >
+        月報／年報
       </button>
       <button 
         onClick={() => setActiveTab('credit_card')} 
@@ -1183,15 +1277,109 @@ export default function AccountingApp() {
               )}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            
-            
-            <button className="btn btn-ghost" onClick={() => setIsFixedExpensesModalOpen(true)} style={{ fontSize: '0.9rem' }}>
-              <Settings size={16} /> 管理固定支出
+          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', position: 'relative' }}>
+            <button className="btn btn-ghost" onClick={() => setIsAccountsModalOpen(true)} style={{ fontSize: '0.86rem', padding: '0.4rem 0.65rem' }}>
+              <Wallet size={15} /> 帳戶管理
             </button>
-            <button className="btn btn-ghost" onClick={() => setIsInstallmentsModalOpen(true)} style={{ fontSize: '0.9rem' }}>
-              <Settings size={16} /> 管理分期
+            <button className="btn btn-ghost" onClick={() => setIsFixedExpensesModalOpen(true)} style={{ fontSize: '0.86rem', padding: '0.4rem 0.65rem' }}>
+              <Settings size={15} /> 管理固定支出
             </button>
+            <button className="btn btn-ghost" onClick={() => setIsInstallmentsModalOpen(true)} style={{ fontSize: '0.86rem', padding: '0.4rem 0.65rem' }}>
+              <Settings size={15} /> 管理分期
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setIsExportMenuOpen(prev => !prev)}
+              style={{ fontSize: '0.86rem', padding: '0.4rem 0.7rem', border: '1px solid var(--border-color)' }}
+            >
+              <Download size={15} /> 匯出帳本
+            </button>
+            {isExportMenuOpen && (
+              <div
+                className="glass-panel"
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  right: 0,
+                  marginTop: '0.4rem',
+                  padding: '0.55rem',
+                  minWidth: '215px',
+                  zIndex: 50,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.3rem',
+                }}
+              >
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', padding: '0.15rem 0.45rem' }}>
+                  目前檢視區間（{linkedRecords.length} 筆）
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ justifyContent: 'flex-start', padding: '0.4rem 0.6rem', fontSize: '0.82rem' }}
+                  onClick={() => {
+                    const label = currentMonth || `${startDate || '起始'}~${endDate || '最新'}`;
+                    exportRecordsToCsv(linkedRecords, `JunHouse_${label}_明細.csv`);
+                    setIsExportMenuOpen(false);
+                  }}
+                >
+                  <Download size={14} /> 匯出目前區間 CSV
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ justifyContent: 'flex-start', padding: '0.4rem 0.6rem', fontSize: '0.82rem' }}
+                  onClick={() => {
+                    const label = currentMonth || `${startDate || '起始'}~${endDate || '最新'}`;
+                    exportRecordsToExcel(linkedRecords, buildExportSummary(label, linkedRecords), `JunHouse_${label}_報表.xls`);
+                    setIsExportMenuOpen(false);
+                  }}
+                >
+                  <FileSpreadsheet size={14} /> 匯出目前區間 Excel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ justifyContent: 'flex-start', padding: '0.4rem 0.6rem', fontSize: '0.82rem' }}
+                  onClick={() => {
+                    const label = currentMonth || `${startDate || '起始'}~${endDate || '最新'}`;
+                    printRecordsReportPdf(linkedRecords, buildExportSummary(label, linkedRecords), `JunHouse ${label} 收支報表`);
+                    setIsExportMenuOpen(false);
+                  }}
+                >
+                  <Printer size={14} /> 列印 / 存成 PDF
+                </button>
+                <div style={{ borderTop: '1px solid var(--border-color)', margin: '0.2rem 0' }} />
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', padding: '0.15rem 0.45rem' }}>
+                  完整歷史（全部一般紀錄）
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ justifyContent: 'flex-start', padding: '0.4rem 0.6rem', fontSize: '0.82rem' }}
+                  onClick={() => {
+                    const allGeneral = records.filter(r => !r.isDeleted).sort((a, b) => b.date.localeCompare(a.date));
+                    exportRecordsToCsv(allGeneral, 'JunHouse_全部歷史_帳本.csv');
+                    setIsExportMenuOpen(false);
+                  }}
+                >
+                  <Download size={14} /> 匯出全部歷史 CSV
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ justifyContent: 'flex-start', padding: '0.4rem 0.6rem', fontSize: '0.82rem' }}
+                  onClick={() => {
+                    const allGeneral = records.filter(r => !r.isDeleted).sort((a, b) => b.date.localeCompare(a.date));
+                    exportRecordsToExcel(allGeneral, buildExportSummary('全部歷史（一般紀錄）', allGeneral), 'JunHouse_全部歷史_報表.xls');
+                    setIsExportMenuOpen(false);
+                  }}
+                >
+                  <FileSpreadsheet size={14} /> 匯出全部歷史 Excel
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1228,7 +1416,33 @@ export default function AccountingApp() {
             }} required />
           </div>
           <div className="accounting-form-row">
-            <input type="number" className="input-field" placeholder="請輸入金額（例：150）" value={amount} onChange={e => setAmount(e.target.value)} required />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <input type="number" className="input-field" placeholder="請輸入金額（例：150）" value={amount} onChange={e => setAmount(e.target.value)} required />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                {[50, 100, 200, 500, 1000].map(val => (
+                  <button
+                    key={val}
+                    type="button"
+                    className="btn btn-ghost"
+                    data-testid={`quick-amt-${val}`}
+                    onClick={() => setAmount(prev => String((Number(prev) || 0) + val))}
+                    style={{ padding: '0.18rem 0.48rem', fontSize: '0.72rem', border: '1px solid var(--border-color)', borderRadius: '999px' }}
+                  >
+                    +{val}
+                  </button>
+                ))}
+                {amount && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => setAmount('')}
+                    style={{ padding: '0.18rem 0.45rem', fontSize: '0.72rem', color: 'var(--danger)' }}
+                  >
+                    歸零
+                  </button>
+                )}
+              </div>
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
               <select
                 className="input-field"
@@ -1260,8 +1474,55 @@ export default function AccountingApp() {
               )}
             </div>
           </div>
+          <div className="accounting-form-row">
+            <select
+              className="input-field"
+              aria-label="付款帳戶"
+              value={selectedAccount}
+              onChange={e => setSelectedAccount(e.target.value)}
+            >
+              <option value="">付款帳戶（選填／未指定）</option>
+              {accounts.map(acc => (
+                <option key={acc.id} value={acc.name}>{acc.name}</option>
+              ))}
+            </select>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <input
+                ref={receiptInputRef}
+                type="file"
+                accept="image/*"
+                data-testid="receipt-file-input"
+                style={{ display: 'none' }}
+                onChange={e => setPendingReceiptFile(e.target.files?.[0] || null)}
+              />
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => receiptInputRef.current?.click()}
+                style={{ border: '1px solid var(--border-color)', fontSize: '0.82rem', padding: '0.5rem 0.75rem', flex: 1, justifyContent: 'center' }}
+              >
+                <Camera size={15} /> {pendingReceiptFile ? pendingReceiptFile.name : '附加發票照片（選填）'}
+              </button>
+              {pendingReceiptFile && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setPendingReceiptFile(null);
+                    if (receiptInputRef.current) receiptInputRef.current.value = '';
+                  }}
+                  style={{ padding: '0.35rem', color: 'var(--danger)' }}
+                  aria-label="移除已選照片"
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+          </div>
           <input type="text" className="input-field" placeholder="備註（例：午餐／中油加油／日用品）" value={note} onChange={e => setNote(e.target.value)} />
-          <button type="submit" className="btn btn-primary" style={{ padding: '0.7rem 1rem', fontWeight: 600 }}><Plus size={18}/> 確認新增紀錄</button>
+          <button type="submit" className="btn btn-primary" disabled={isUploadingReceipt} style={{ padding: '0.7rem 1rem', fontWeight: 600 }}>
+            <Plus size={18}/> {isUploadingReceipt ? '上傳發票中...' : '確認新增紀錄'}
+          </button>
             </form>
           )}
         </div>
@@ -1416,44 +1677,66 @@ export default function AccountingApp() {
           </button>
         </div>
 
-        <div className="glass-panel accounting-stats-box accounting-stats-grid" style={{ padding: '1.5rem' }}>
+        <div className="glass-panel accounting-stats-box accounting-stats-grid" style={{ padding: '1.35rem 1.5rem' }}>
           {isLoading && !hasLoadedOnce && records.length === 0 ? (
-            <>
+            <div className="accounting-stats-row-3">
               <div className="skeleton-pulse" style={{ height: '56px' }} />
               <div className="skeleton-pulse" style={{ height: '56px' }} />
               <div className="skeleton-pulse" style={{ height: '56px' }} />
-            </>
+            </div>
           ) : (
             <>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>總收入</div>
-                <div data-testid="stat-total-income" className="stat-value" style={{ color: 'var(--success)' }}>
-                  {totalIncome < 0 ? `-$${Math.abs(totalIncome).toLocaleString()}` : `$${totalIncome.toLocaleString()}`}
+              <div className="accounting-stats-row-3">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '0.25rem' }}>月總支出（一般）</div>
+                  <div data-testid="stat-general-expense" className="stat-value" style={{ color: 'var(--text-primary)' }}>
+                    ${generalExpense.toLocaleString()}
+                  </div>
                 </div>
-                {totalIncome === 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    style={{ fontSize: '0.72rem', padding: '0.15rem 0.4rem', marginTop: '0.2rem', color: 'var(--accent-primary)' }}
-                    onClick={() => {
-                      setIsFormExpanded(true);
-                      setRecordType('income');
-                      setIsCustomCategory(false);
-                      setCategory('薪資');
-                    }}
-                  >
-                    ＋ 記一筆收入
-                  </button>
-                )}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '0.25rem' }}>固定支出</div>
+                  <div data-testid="stat-fixed-expense" className="stat-value" style={{ color: 'var(--accent-secondary)' }}>
+                    ${fixedExpenseTotal.toLocaleString()}
+                  </div>
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '0.25rem' }}>總支出（含固定）</div>
+                  <div data-testid="stat-total-expense" className="stat-value" style={{ color: 'var(--danger)' }}>
+                    ${totalExpense.toLocaleString()}
+                  </div>
+                </div>
               </div>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>明細總支出</div>
-                <div data-testid="stat-total-expense" className="stat-value" style={{ color: 'var(--text-primary)' }}>${totalExpense.toLocaleString()}</div>
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>結餘</div>
-                <div data-testid="stat-balance" className="stat-value" style={{ color: totalIncome - totalExpense >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-                  {totalIncome - totalExpense < 0 ? `-$${Math.abs(totalIncome - totalExpense).toLocaleString()}` : `$${(totalIncome - totalExpense).toLocaleString()}`}
+              <div className="accounting-stats-row-2">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '0.25rem' }}>總收入</div>
+                  <div data-testid="stat-total-income" className="stat-value" style={{ color: totalIncome < 0 ? 'var(--danger)' : 'var(--success)' }}>
+                    {totalIncome < 0 ? `-$${Math.abs(totalIncome).toLocaleString()}` : `$${totalIncome.toLocaleString()}`}
+                  </div>
+                  {negativeIncome < 0 ? (
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.18rem' }}>
+                      正收入 ${positiveIncome.toLocaleString()} · 投資虧損 -${Math.abs(negativeIncome).toLocaleString()}
+                    </div>
+                  ) : totalIncome === 0 ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ fontSize: '0.72rem', padding: '0.15rem 0.4rem', marginTop: '0.2rem', color: 'var(--accent-primary)' }}
+                      onClick={() => {
+                        setIsFormExpanded(true);
+                        setRecordType('income');
+                        setIsCustomCategory(false);
+                        setCategory('薪資');
+                      }}
+                    >
+                      ＋ 記一筆收入
+                    </button>
+                  ) : null}
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginBottom: '0.25rem' }}>結餘</div>
+                  <div data-testid="stat-balance" className="stat-value" style={{ color: totalIncome - totalExpense >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                    {totalIncome - totalExpense < 0 ? `-$${Math.abs(totalIncome - totalExpense).toLocaleString()}` : `$${(totalIncome - totalExpense).toLocaleString()}`}
+                  </div>
                 </div>
               </div>
             </>
@@ -1530,7 +1813,10 @@ export default function AccountingApp() {
                         );
                       })}
                     </Pie>
-                    <PieTooltip formatter={(value) => `$${Number(value || 0).toLocaleString()}`} />
+                    <PieTooltip
+                      contentStyle={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-color)', borderRadius: '0.5rem', color: 'var(--text-primary)' }}
+                      formatter={(value) => `$${Number(value || 0).toLocaleString()}`}
+                    />
                   </RePieChart>
                 </ResponsiveContainer>
               </div>
@@ -1761,17 +2047,58 @@ export default function AccountingApp() {
       </div>
 
     </div>
+    ) : activeTab === 'report' ? (
+      <AccountingReportTab
+        records={records}
+        fixedExpenses={fixedExpenses}
+        installments={installments}
+      />
     ) : (
       <CreditCardTab />
     )}
 
-            {editingRecord && (
+      {editingRecord && (
         <EditRecordModal 
           isOpen={true} 
           onClose={() => setEditingRecord(null)} 
           record={editingRecord} 
-          onSave={handleSaveEdit} 
+          onSave={handleSaveEdit}
+          accounts={accounts}
+          token={token}
+          folderId={folderId}
         />
+      )}
+      {token && folderId && (
+        <AccountsModal
+          isOpen={isAccountsModalOpen}
+          onClose={() => setIsAccountsModalOpen(false)}
+          token={token}
+          folderId={folderId}
+          accounts={accounts}
+          records={records}
+          onChanged={(updated) => setAccounts(updated)}
+        />
+      )}
+      {viewingReceipt && (
+        <div className="modal-overlay" onClick={handleCloseReceipt}>
+          <div
+            className="modal-content"
+            onClick={e => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: '520px', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: '0.95rem' }}>{viewingReceipt.name}</strong>
+              <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={handleCloseReceipt} aria-label="關閉發票預覽">
+                <X size={18} />
+              </button>
+            </div>
+            <img
+              src={viewingReceipt.url}
+              alt={viewingReceipt.name}
+              style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}
+            />
+          </div>
+        </div>
       )}
       {token && folderId && (
         <FixedExpensesModal 

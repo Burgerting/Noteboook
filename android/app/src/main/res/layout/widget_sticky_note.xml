@@ -20,8 +20,8 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="SyncApp 便利貼"
-            android:textColor="#0F172A"
+            android:text="JunHouse 便利貼"
+            android:textColor="#3D2C1E"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -55,7 +55,7 @@
             android:paddingRight="6dp"
             android:paddingBottom="1dp"
             android:text="筆記"
-            android:textColor="#475569"
+            android:textColor="#7A6A55"
             android:textSize="10sp" />
 
         <TextView
@@ -67,7 +67,7 @@
             android:gravity="end"
             android:maxLines="1"
             android:text=""
-            android:textColor="#475569"
+            android:textColor="#7A6A55"
             android:textSize="10sp" />
     </LinearLayout>
 
@@ -81,6 +81,6 @@
         android:lineSpacingExtra="2dp"
         android:maxLines="14"
         android:text="點擊選擇要綁定的便條紙"
-        android:textColor="#1E293B"
+        android:textColor="#3D2C1E"
         android:textSize="12sp" />
 </LinearLayout>

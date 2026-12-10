@@ -20,7 +20,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="文字快速記帳"
-            android:textColor="#F8FAFC"
+            android:textColor="#3D2C1E"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -45,7 +45,7 @@
             android:paddingRight="10dp"
             android:paddingBottom="4dp"
             android:text="+ 記帳"
-            android:textColor="#34D399"
+            android:textColor="#D96C4F"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -69,7 +69,7 @@
             android:paddingRight="6dp"
             android:paddingBottom="1dp"
             android:text="未綁定空間"
-            android:textColor="#93C5FD"
+            android:textColor="#3D2C1E"
             android:textSize="10sp" />
 
         <TextView
@@ -82,7 +82,7 @@
             android:gravity="end"
             android:maxLines="1"
             android:text="點擊直接編輯"
-            android:textColor="#94A3B8"
+            android:textColor="#7A6A55"
             android:textSize="10sp" />
     </LinearLayout>
 
@@ -96,7 +96,7 @@
         android:lineSpacingExtra="2dp"
         android:maxLines="11"
         android:text="點擊即可直接在桌面快速輸入消費，不用打開 App"
-        android:textColor="#E2E8F0"
+        android:textColor="#3D2C1E"
         android:textSize="12sp"
         android:typeface="monospace" />
 
@@ -106,6 +106,6 @@
         android:layout_marginTop="4dp"
         android:gravity="end"
         android:text="點擊卡片直接編輯（免開啟 App）"
-        android:textColor="#94A3B8"
+        android:textColor="#7A6A55"
         android:textSize="10sp" />
 </LinearLayout>

@@ -1,23 +1,40 @@
-import React, { useState, useEffect } from 'react';
-import { X, Save } from 'lucide-react';
-import type { AccountingRecord } from '../../lib/accountingSync';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Save, Camera, Trash2, Loader2 } from 'lucide-react';
+import type { AccountingRecord, AccountItem } from '../../lib/accountingSync';
+import { uploadReceiptImage } from '../../lib/drive';
 
 interface EditRecordModalProps {
   isOpen: boolean;
   onClose: () => void;
   record: AccountingRecord;
   onSave: (updated: AccountingRecord) => void;
+  accounts?: AccountItem[];
+  token?: string | null;
+  folderId?: string | null;
 }
 
 const STANDARD_CATS = ['吃飯', '生活', '交通', '社交', '衣著', '設備', '旅遊', '小孩', '玩具', '房租', '貸款', '醫療', '訂閱', '雜支', '薪資', '被動收入', '收入'];
 
-export default function EditRecordModal({ isOpen, onClose, record, onSave }: EditRecordModalProps) {
+export default function EditRecordModal({
+  isOpen,
+  onClose,
+  record,
+  onSave,
+  accounts = [],
+  token,
+  folderId,
+}: EditRecordModalProps) {
   const [date, setDate] = useState(record.date);
   const [amount, setAmount] = useState(record.amount.toString());
   const [category, setCategory] = useState(record.category);
   const [isCustomCategory, setIsCustomCategory] = useState(() => Boolean(record.category && !STANDARD_CATS.includes(record.category)));
   const [note, setNote] = useState(record.note);
   const [detailsText, setDetailsText] = useState((record.details || []).join('\n'));
+  const [account, setAccount] = useState(record.account || '');
+  const [receiptFileId, setReceiptFileId] = useState<string | undefined>(record.receiptFileId);
+  const [receiptFileName, setReceiptFileName] = useState<string | undefined>(record.receiptFileName);
+  const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
+  const receiptInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -27,10 +44,30 @@ export default function EditRecordModal({ isOpen, onClose, record, onSave }: Edi
       setIsCustomCategory(Boolean(record.category && !STANDARD_CATS.includes(record.category)));
       setNote(record.note);
       setDetailsText((record.details || []).join('\n'));
+      setAccount(record.account || '');
+      setReceiptFileId(record.receiptFileId);
+      setReceiptFileName(record.receiptFileName);
     }
   }, [isOpen, record]);
 
   if (!isOpen) return null;
+
+  const handleReceiptPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !token || !folderId) return;
+    setIsUploadingReceipt(true);
+    try {
+      const uploaded = await uploadReceiptImage(token, folderId, file);
+      setReceiptFileId(uploaded.fileId);
+      setReceiptFileName(uploaded.fileName);
+    } catch (err) {
+      console.error('Upload receipt failed:', err);
+      alert('發票照片上傳失敗，請稍後重試');
+    } finally {
+      setIsUploadingReceipt(false);
+      if (receiptInputRef.current) receiptInputRef.current.value = '';
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,6 +82,9 @@ export default function EditRecordModal({ isOpen, onClose, record, onSave }: Edi
       category,
       note,
       details: parsedDetails.length > 0 ? parsedDetails : undefined,
+      account: account.trim() || undefined,
+      receiptFileId,
+      receiptFileName,
     };
     onSave(updated);
   };
@@ -114,6 +154,59 @@ export default function EditRecordModal({ isOpen, onClose, record, onSave }: Edi
                 required
               />
             )}
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>付款帳戶（選填）</label>
+            <select className="input-field" value={account} onChange={e => setAccount(e.target.value)}>
+              <option value="">（未指定帳戶）</option>
+              {accounts.map(acc => (
+                <option key={acc.id} value={acc.name}>{acc.name}</option>
+              ))}
+              {account && !accounts.some(a => a.name === account) && (
+                <option value={account}>{account}</option>
+              )}
+            </select>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>發票／收據照片（選填）</label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <input
+                ref={receiptInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={handleReceiptPick}
+              />
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={isUploadingReceipt || !token || !folderId}
+                onClick={() => receiptInputRef.current?.click()}
+                style={{ border: '1px solid var(--border-color)', fontSize: '0.8rem', padding: '0.35rem 0.7rem' }}
+              >
+                {isUploadingReceipt ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
+                {receiptFileId ? '更換照片' : '上傳照片'}
+              </button>
+              {receiptFileId && (
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                  {receiptFileName || '已附加發票照片'}
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ padding: '0.15rem', color: 'var(--danger)' }}
+                    onClick={() => {
+                      setReceiptFileId(undefined);
+                      setReceiptFileName(undefined);
+                    }}
+                    aria-label="移除發票照片"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </span>
+              )}
+            </div>
           </div>
 
           <div>

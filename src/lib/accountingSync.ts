@@ -22,7 +22,24 @@ export interface AccountingRecord {
   creator?: string;
   isDeleted?: boolean;
   dedupIgnored?: boolean;
+  account?: string;
+  receiptFileId?: string;
+  receiptFileName?: string;
 }
+
+export interface AccountItem {
+  id: string;
+  name: string;
+  type: 'cash' | 'bank' | 'credit_card' | 'other';
+  initialBalance: number;
+  note?: string;
+}
+
+export const DEFAULT_ACCOUNTS: AccountItem[] = [
+  { id: 'acc-cash', name: '現金', type: 'cash', initialBalance: 0 },
+  { id: 'acc-bank', name: '銀行帳戶', type: 'bank', initialBalance: 0 },
+  { id: 'acc-card', name: '信用卡', type: 'credit_card', initialBalance: 0 },
+];
 
 export interface ChartOption {
   id: string;
@@ -154,6 +171,7 @@ export function getCachedAccountingSnapshot(folderId: string): {
   fixedExpenses: FixedExpense[];
   installments: Installment[];
   chartOptions: ChartOption[];
+  accounts: AccountItem[];
   lastSyncedAt: string;
 } {
   const cache = loadLocalAccountingCache(folderId);
@@ -176,12 +194,14 @@ export function getCachedAccountingSnapshot(folderId: string): {
   const fixedData = cache.settings['fixed_expenses.json']?.data;
   const instData = cache.settings['installments.json']?.data;
   const chartData = cache.settings['chart_options.json']?.data;
+  const accountsData = cache.settings['accounts.json']?.data;
 
   return {
     records,
     fixedExpenses: Array.isArray(fixedData) ? (fixedData as FixedExpense[]) : [],
     installments: Array.isArray(instData) ? (instData as Installment[]) : [],
     chartOptions: Array.isArray(chartData) ? parseChartOptionsPayload(chartData) : [],
+    accounts: Array.isArray(accountsData) && accountsData.length > 0 ? (accountsData as AccountItem[]) : DEFAULT_ACCOUNTS,
     lastSyncedAt: cache.lastSyncedAt,
   };
 }
@@ -817,7 +837,31 @@ export async function saveChartOptions(token: string, folderId: string, options:
   void upsertSyncIndexEntries(token, folderId, [{ file: savedFile, recordCount: options.length }], 'web');
 }
 
-// Single-listing incremental settings loader for fixed_expenses.json, installments.json, and chart_options.json
+export async function saveAccounts(token: string, folderId: string, accounts: AccountItem[]) {
+  const fileName = 'accounts.json';
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_SETTINGS,
+    fileName
+  );
+  const jsonStr = JSON.stringify(accounts, null, 2);
+  const savedFile = fileInfo
+    ? await updateFile(token, fileInfo.id, jsonStr, 'application/json')
+    : await createFile(token, targetFolderId, fileName, jsonStr, 'application/json');
+
+  const cache = loadLocalAccountingCache(folderId);
+  cache.settings['accounts.json'] = {
+    fileId: savedFile.id,
+    modifiedTime: savedFile.modifiedTime || new Date().toISOString(),
+    md5Checksum: savedFile.md5Checksum,
+    data: accounts,
+  };
+  saveLocalAccountingCache(folderId, cache);
+  void upsertSyncIndexEntries(token, folderId, [{ file: savedFile, recordCount: accounts.length }], 'web');
+}
+
+// Single-listing incremental settings loader for fixed_expenses.json, installments.json, chart_options.json, and accounts.json
 export async function loadAccountingSettingsIncremental(
   token: string,
   folderId: string,
@@ -826,8 +870,9 @@ export async function loadAccountingSettingsIncremental(
   fixedExpenses: FixedExpense[];
   installments: Installment[];
   chartOptions: ChartOption[];
+  accounts: AccountItem[];
 }> {
-  const targetNames = new Set(['fixed_expenses.json', 'installments.json', 'chart_options.json']);
+  const targetNames = new Set(['fixed_expenses.json', 'installments.json', 'chart_options.json', 'accounts.json']);
   const { files } = await listFilesInSubpathWithFallback(
     token,
     folderId,
@@ -862,10 +907,11 @@ export async function loadAccountingSettingsIncremental(
     }
   };
 
-  const [fixedRaw, instRaw, chartRaw] = await Promise.all([
+  const [fixedRaw, instRaw, chartRaw, accountsRaw] = await Promise.all([
     loadOne<FixedExpense[]>('fixed_expenses.json', []),
     loadOne<Installment[]>('installments.json', []),
     loadOne<unknown>('chart_options.json', null),
+    loadOne<AccountItem[] | null>('accounts.json', null),
   ]);
 
   if (dirty) {
@@ -876,6 +922,7 @@ export async function loadAccountingSettingsIncremental(
     fixedExpenses: Array.isArray(fixedRaw) ? fixedRaw : [],
     installments: Array.isArray(instRaw) ? instRaw : [],
     chartOptions: parseChartOptionsPayload(chartRaw),
+    accounts: Array.isArray(accountsRaw) && accountsRaw.length > 0 ? accountsRaw : DEFAULT_ACCOUNTS,
   };
 }
 

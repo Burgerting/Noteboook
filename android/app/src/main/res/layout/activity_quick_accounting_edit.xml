@@ -33,7 +33,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="文字快速記帳"
-                    android:textColor="#F8FAFC"
+                    android:textColor="#3D2C1E"
                     android:textSize="17sp"
                     android:textStyle="bold" />
 
@@ -45,7 +45,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="JUNJUNHouse Notebook"
-                    android:textColor="#93C5FD"
+                    android:textColor="#7A6A55"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -81,7 +81,7 @@
                     android:paddingRight="10dp"
                     android:text="+ 今天日期"
                     android:textAllCaps="false"
-                    android:textColor="#E2E8F0"
+                    android:textColor="#3D2C1E"
                     android:textSize="12sp" />
 
                 <Button
@@ -96,7 +96,7 @@
                     android:paddingRight="10dp"
                     android:text="@Enzo"
                     android:textAllCaps="false"
-                    android:textColor="#93C5FD"
+                    android:textColor="#3D2C1E"
                     android:textSize="12sp" />
 
                 <Button
@@ -111,7 +111,7 @@
                     android:paddingRight="10dp"
                     android:text="@Lily"
                     android:textAllCaps="false"
-                    android:textColor="#F9A8D4"
+                    android:textColor="#3D2C1E"
                     android:textSize="12sp" />
 
                 <Button
@@ -125,7 +125,7 @@
                     android:paddingRight="10dp"
                     android:text="↻ 雲端最新"
                     android:textAllCaps="false"
-                    android:textColor="#34D399"
+                    android:textColor="#3E6B48"
                     android:textSize="12sp" />
             </LinearLayout>
         </HorizontalScrollView>
@@ -135,7 +135,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="#1E293B"
+            android:background="#DFD0B5"
             android:gravity="top|start"
             android:hint="2026/12/8 @Enzo 早餐 65元, 咖啡 55元"
             android:inputType="textMultiLine|textCapSentences"
@@ -145,8 +145,8 @@
             android:overScrollMode="always"
             android:padding="12dp"
             android:scrollbars="vertical"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B"
+            android:textColor="#3D2C1E"
+            android:textColorHint="#7A6A55"
             android:textSize="14sp"
             android:typeface="monospace" />
 
@@ -155,7 +155,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="#94A3B8"
+            android:textColor="#7A6A55"
             android:textSize="11sp" />
 
         <LinearLayout
@@ -170,26 +170,26 @@
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginEnd="8dp"
-                android:background="#1E293B"
+                android:background="#BFA67D"
                 android:minWidth="76dp"
                 android:paddingLeft="14dp"
                 android:paddingRight="14dp"
                 android:text="取消"
                 android:textAllCaps="false"
-                android:textColor="#CBD5E1"
+                android:textColor="#3D2C1E"
                 android:textSize="14sp" />
 
             <Button
                 android:id="@+id/qa_btn_save"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:background="#2563EB"
+                android:background="#D96C4F"
                 android:minWidth="112dp"
                 android:paddingLeft="16dp"
                 android:paddingRight="16dp"
                 android:text="儲存並同步"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
+                android:textColor="#F2E6D0"
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
