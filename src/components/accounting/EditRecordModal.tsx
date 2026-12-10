@@ -9,10 +9,13 @@ interface EditRecordModalProps {
   onSave: (updated: AccountingRecord) => void;
 }
 
+const STANDARD_CATS = ['吃飯', '生活', '交通', '社交', '衣著', '設備', '旅遊', '小孩', '玩具', '房租', '貸款', '醫療', '訂閱', '雜支', '薪資', '被動收入', '收入'];
+
 export default function EditRecordModal({ isOpen, onClose, record, onSave }: EditRecordModalProps) {
   const [date, setDate] = useState(record.date);
   const [amount, setAmount] = useState(record.amount.toString());
   const [category, setCategory] = useState(record.category);
+  const [isCustomCategory, setIsCustomCategory] = useState(() => Boolean(record.category && !STANDARD_CATS.includes(record.category)));
   const [note, setNote] = useState(record.note);
   const [detailsText, setDetailsText] = useState((record.details || []).join('\n'));
 
@@ -21,6 +24,7 @@ export default function EditRecordModal({ isOpen, onClose, record, onSave }: Edi
       setDate(record.date);
       setAmount(record.amount.toString());
       setCategory(record.category);
+      setIsCustomCategory(Boolean(record.category && !STANDARD_CATS.includes(record.category)));
       setNote(record.note);
       setDetailsText((record.details || []).join('\n'));
     }
@@ -80,7 +84,36 @@ export default function EditRecordModal({ isOpen, onClose, record, onSave }: Edi
           
           <div>
             <label style={{ display: 'block', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>分類</label>
-            <input type="text" list="category-options" className="input-field" value={category} onChange={e => setCategory(e.target.value)} required />
+            <select
+              className="input-field"
+              value={isCustomCategory ? '__custom__' : (STANDARD_CATS.includes(category) ? category : '__custom__')}
+              onChange={e => {
+                if (e.target.value === '__custom__') {
+                  setIsCustomCategory(true);
+                  setCategory('');
+                } else {
+                  setIsCustomCategory(false);
+                  setCategory(e.target.value);
+                }
+              }}
+              required={!isCustomCategory}
+            >
+              {STANDARD_CATS.map(c => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+              <option value="__custom__">＋ 自訂分類...</option>
+            </select>
+            {isCustomCategory && (
+              <input
+                type="text"
+                className="input-field"
+                style={{ marginTop: '0.5rem' }}
+                placeholder="輸入自訂分類名稱"
+                value={category}
+                onChange={e => setCategory(e.target.value)}
+                required
+              />
+            )}
           </div>
 
           <div>

@@ -14,7 +14,7 @@ import {
 import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats } from '../../lib/accountingSync';
 import EditRecordModal from './EditRecordModal';
 import { PieChart as RePieChart, Pie, Cell, Tooltip as PieTooltip, ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, Tooltip as LineTooltip } from 'recharts';
-import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History } from 'lucide-react';
+import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, ChevronLeft, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History, AlertTriangle, RotateCcw, X } from 'lucide-react';
 import FixedExpensesModal from './FixedExpensesModal';
 import InstallmentsModal from './InstallmentsModal';
 import CreditCardTab from './CreditCardTab';
@@ -40,6 +40,92 @@ function getDistinctColor(index: number): string {
   return `hsl(${hue}, ${sat}%, ${light}%)`;
 }
 
+const DEFAULT_EXPENSE_CATEGORIES = ['吃飯', '生活', '交通', '社交', '衣著', '設備', '旅遊', '小孩', '玩具', '房租', '貸款', '醫療', '訂閱', '雜支'];
+const DEFAULT_INCOME_CATEGORIES = ['薪資', '被動收入', '獎金', '退稅', '其他收入'];
+
+interface ParsedDetailItem {
+  name: string;
+  opt?: string;
+  qty?: number;
+  price?: number;
+}
+
+function parseDetailLineObject(raw: string): ParsedDetailItem | null {
+  const s = (raw || '').trim();
+  if (!s.startsWith('{') || !s.endsWith('}')) return null;
+  const nameMatch = s.match(/['"]name['"]\s*:\s*(['"])(.*?)\1/);
+  if (!nameMatch) return null;
+  const optMatch = s.match(/['"]opt['"]\s*:\s*(['"])(.*?)\1/);
+  const qtyMatch = s.match(/['"]qty['"]\s*:\s*(\d+(?:\.\d+)?)/);
+  const priceMatch = s.match(/['"]price['"]\s*:\s*(\d+(?:\.\d+)?)/);
+  return {
+    name: nameMatch[2],
+    opt: optMatch?.[2] || undefined,
+    qty: qtyMatch ? Number(qtyMatch[1]) : undefined,
+    price: priceMatch ? Number(priceMatch[1]) : undefined,
+  };
+}
+
+interface QuickPreviewItem {
+  date: string;
+  owner: string;
+  desc: string;
+  amount: number;
+}
+
+function previewQuickTextLines(text: string): QuickPreviewItem[] {
+  const out: QuickPreviewItem[] = [];
+  if (!text.trim()) return out;
+  let currentDate = '';
+  let currentOwner = '未指定';
+  const dateRe = /(\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2})/g;
+  for (const rawLine of text.split(/\r?\n/)) {
+    let line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    line = line.replace(/\s+/g, ' ');
+    const dateMatches = Array.from(line.matchAll(dateRe));
+    if (dateMatches.length > 0) {
+      const m = dateMatches[0];
+      currentDate = m[1].replace(/-/g, '/');
+      line = line.replace(dateRe, ' ').trim();
+    }
+    const ownerSplit = line.split(/(@(?:Enzo|Lily|Milo))/gi);
+    for (const segRaw of ownerSplit) {
+      const seg = segRaw.trim();
+      if (!seg) continue;
+      if (/^@(Enzo|Lily|Milo)$/i.test(seg)) {
+        const nm = seg.slice(1).toLowerCase();
+        currentOwner = nm === 'enzo' ? 'Enzo' : nm === 'lily' ? 'Lily' : 'Milo';
+        continue;
+      }
+      for (const partRaw of seg.split(/[,，、]/)) {
+        const part = partRaw.trim();
+        if (!part) continue;
+        const m = part.match(/^(.+?)\s+(\d+(?:\.\d+)?)\s*(?:元|塊|NTD|NT\$)?$/i);
+        if (m) {
+          out.push({
+            date: currentDate || '未填日期',
+            owner: currentOwner,
+            desc: m[1].trim(),
+            amount: Math.round(Number(m[2])),
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function shiftMonthString(ym: string, delta: number): string {
+  if (!/^20\d{2}-\d{2}$/.test(ym)) {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  }
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 export default function AccountingApp() {
   const { token, activeFolderId: folderId, personalFolderId, sharedFolders, userInfo } = useAuth();
   const isAndroidApp = isAndroidNativeApp();
@@ -61,10 +147,16 @@ export default function AccountingApp() {
   const [newOptionMatchType, setNewOptionMatchType] = useState<'category'|'note'>('note');
   const [editingRecord, setEditingRecord] = useState<AccountingRecord | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [syncStats, setSyncStats] = useState<SyncRunStats | null>(null);
   const [isFixedExpensesModalOpen, setIsFixedExpensesModalOpen] = useState(false);
+  const [editingFixedId, setEditingFixedId] = useState<string | null>(null);
   const [isInstallmentsModalOpen, setIsInstallmentsModalOpen] = useState(false);
   const [isFormExpanded, setIsFormExpanded] = useState(false);
+  const [isFixedListExpanded, setIsFixedListExpanded] = useState(true);
+  const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
+  const [undoDeletedRecord, setUndoDeletedRecord] = useState<AccountingRecord | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const [isQuickTextExpanded, setIsQuickTextExpanded] = useState(false);
   const [quickText, setQuickText] = useState('');
   const [isQuickTextLoaded, setIsQuickTextLoaded] = useState(false);
@@ -82,7 +174,8 @@ export default function AccountingApp() {
   // Form State
   const [amount, setAmount] = useState('');
   const [recordType, setRecordType] = useState<'expense'|'income'>('expense');
-  const [category, setCategory] = useState('');
+  const [category, setCategory] = useState('吃飯');
+  const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [note, setNote] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -149,6 +242,7 @@ export default function AccountingApp() {
       console.error(e);
       if (!silent) alert('同步資料失敗');
     } finally {
+      setHasLoadedOnce(true);
       if (!silent) setIsLoading(false);
     }
   };
@@ -202,12 +296,14 @@ export default function AccountingApp() {
       setFixedExpenses(snap.fixedExpenses);
       setInstallments(snap.installments);
       setChartOptions(snap.chartOptions);
+      setHasLoadedOnce(true);
     } else {
       setRecords([]);
       recordsRef.current = [];
       setFixedExpenses([]);
       setInstallments([]);
       setChartOptions([]);
+      setHasLoadedOnce(false);
     }
     setSyncStats(null);
     setSelectedCategory(null);
@@ -538,6 +634,51 @@ export default function AccountingApp() {
       const targetMonthRecords = updatedRecords.filter(r => r.date.startsWith(targetMonth));
       saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords);
     }
+    setUndoDeletedRecord(target);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = window.setTimeout(() => setUndoDeletedRecord(null), 6500);
+  };
+
+  const handleUndoDelete = async () => {
+    if (!undoDeletedRecord) return;
+    const target = undoDeletedRecord;
+    setUndoDeletedRecord(null);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    const targetMonth = target.date.substring(0, 7);
+    const updatedRecords = recordsRef.current.map(r =>
+      r.id === target.id ? { ...r, isDeleted: false, timestamp: Date.now() } : r
+    );
+    setRecords(updatedRecords);
+    if (token && folderId) {
+      const targetMonthRecords = updatedRecords.filter(r => r.date.startsWith(targetMonth));
+      await saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords);
+    }
+  };
+
+  const handleDeduplicateGroup = async (groupRecords: AccountingRecord[]) => {
+    if (groupRecords.length < 2) return;
+    // Prefer keeping records with invoice # or structured details or earliest timestamp
+    const ranked = [...groupRecords].sort((a, b) => {
+      const score = (x: AccountingRecord) =>
+        (Array.isArray(x.details) && x.details.length > 0 ? 4 : 0) +
+        (/#[A-Z0-9]+/.test(x.note || '') ? 2 : 0) +
+        (x.note?.includes('發票') || x.note?.includes('蝦皮') ? 1 : 0);
+      const diff = score(b) - score(a);
+      return diff !== 0 ? diff : (a.timestamp || 0) - (b.timestamp || 0);
+    });
+    const toDeleteIds = new Set(ranked.slice(1).map(r => r.id));
+    const affectedMonths = new Set(ranked.slice(1).map(r => r.date.substring(0, 7)));
+    const ts = Date.now();
+    const updatedRecords = records.map(r =>
+      toDeleteIds.has(r.id) ? { ...r, isDeleted: true, timestamp: ts } : r
+    );
+    setRecords(updatedRecords);
+    if (token && folderId) {
+      for (const ym of affectedMonths) {
+        const monthRecs = updatedRecords.filter(r => r.date.startsWith(ym));
+        await saveMonthAccountingRecords(token, folderId, ym, monthRecs);
+      }
+    }
   };
 
   const activeRecords = [...records.filter(r => !r.isDeleted), ...dynamicFixedRecords];
@@ -601,32 +742,59 @@ export default function AccountingApp() {
     return b.amount - a.amount;
   });
   
+  const todayIso = new Date().toISOString().split('T')[0];
+
   const renderRecordItem = (r: AccountingRecord) => {
     const details = Array.isArray(r.details) ? r.details.filter(Boolean) : [];
     const noteStr = r.note || '';
     const isCollapsible = details.length > 0 || noteStr.includes('\n') || noteStr.length > 26;
     const isExpanded = expandedRecordIds.has(r.id);
+    const isFuture = r.date > todayIso;
+    const isFixedTemplateRow = r.id.startsWith('fixed-');
+    const fixedTemplateId = isFixedTemplateRow ? r.id.replace(/^fixed-/, '').replace(/-\d{4}-\d{2}$/, '') : '';
 
     return (
       <div key={r.id} className="record-item">
         <div className="record-item-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
-            {r.type === 'income' ? <TrendingUp size={16} color="#ef4444" style={{ flexShrink: 0 }} /> : <TrendingDown size={16} color="#10b981" style={{ flexShrink: 0 }} />}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, flexWrap: 'wrap' }}>
+            {r.type === 'income' ? <TrendingUp size={16} color="var(--success)" style={{ flexShrink: 0 }} /> : <TrendingDown size={16} color="var(--danger)" style={{ flexShrink: 0 }} />}
             <strong style={{ whiteSpace: 'nowrap' }}>{r.category}</strong>
             <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>{r.date}</span>
+            {isFuture && (
+              <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: '999px', backgroundColor: 'var(--accent-gold-soft)', color: 'var(--warning)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                預定
+              </span>
+            )}
           </div>
           <div className="record-item-actions">
-            <span style={{ fontWeight: 'bold', color: r.type === 'income' ? '#ef4444' : '#10b981', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-              ${r.amount}
+            <span style={{ fontWeight: 'bold', color: r.type === 'income' ? 'var(--success)' : 'var(--text-primary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+              {r.type === 'income' && r.amount >= 0 ? `+$${r.amount.toLocaleString()}` : r.amount < 0 ? `-$${Math.abs(r.amount).toLocaleString()}` : `$${r.amount.toLocaleString()}`}
             </span>
             {!r.isFixed && (
-              <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => setEditingRecord(r)} aria-label="編輯紀錄">
-                <Edit2 size={16} color="var(--accent-primary)" />
+              <>
+                <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => setEditingRecord(r)} aria-label="編輯紀錄">
+                  <Edit2 size={16} color="var(--accent-primary)" />
+                </button>
+                <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)} aria-label="刪除紀錄">
+                  <Trash2 size={16} color="var(--danger)" />
+                </button>
+              </>
+            )}
+            {isFixedTemplateRow && fixedTemplateId && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: '0.25rem' }}
+                onClick={() => {
+                  setEditingFixedId(fixedTemplateId);
+                  setIsFixedExpensesModalOpen(true);
+                }}
+                title="編輯此固定支出規則"
+                aria-label="編輯固定支出規則"
+              >
+                <Edit2 size={15} color="var(--accent-primary)" />
               </button>
             )}
-            <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)} aria-label="刪除紀錄">
-              <Trash2 size={16} color="var(--danger)" />
-            </button>
           </div>
         </div>
         {(noteStr || r.creator || details.length > 0) && (
@@ -663,7 +831,7 @@ export default function AccountingApp() {
                     padding: '1px 6px',
                     fontSize: '0.72rem',
                     color: 'var(--accent-primary)',
-                    border: '1px solid rgba(255,255,255,0.14)',
+                    border: '1px solid var(--border-color)',
                     borderRadius: '10px',
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -678,21 +846,39 @@ export default function AccountingApp() {
             {isExpanded && details.length > 0 && (
               <div style={{
                 marginTop: '0.45rem',
-                padding: '0.45rem 0.65rem',
-                backgroundColor: 'rgba(255,255,255,0.03)',
-                borderLeft: '2px solid rgba(255,255,255,0.16)',
+                padding: '0.5rem 0.65rem',
+                backgroundColor: 'var(--bg-secondary)',
+                borderLeft: '3px solid var(--accent-secondary)',
                 borderRadius: '0 6px 6px 0',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '0.2rem',
+                gap: '0.35rem',
                 fontSize: '0.78rem',
                 lineHeight: 1.45,
                 color: 'var(--text-primary)',
                 wordBreak: 'break-word',
               }}>
-                {details.map((line, idx) => (
-                  <div key={idx}>{line}</div>
-                ))}
+                {details.map((line, idx) => {
+                  const parsed = parseDetailLineObject(line);
+                  if (!parsed) {
+                    return <div key={idx}>{line}</div>;
+                  }
+                  return (
+                    <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', borderBottom: idx < details.length - 1 ? '1px dashed var(--border-color)' : 'none', paddingBottom: idx < details.length - 1 ? '0.25rem' : 0 }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <span style={{ fontWeight: 500 }}>{parsed.name}</span>
+                        {parsed.opt && (
+                          <span style={{ marginLeft: '0.35rem', fontSize: '0.72rem', padding: '1px 5px', borderRadius: '4px', backgroundColor: 'var(--bg-card)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}>
+                            {parsed.opt}
+                          </span>
+                        )}
+                      </div>
+                      <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                        {parsed.qty ? `×${parsed.qty} ` : ''}{parsed.price !== undefined ? `$${parsed.price.toLocaleString()}` : ''}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -702,11 +888,24 @@ export default function AccountingApp() {
   };
   
   const pieExpenses = recordsAfterTrendFilter.filter(r => r.type === 'expense');
-  const linkedExpenses = linkedRecords.filter(r => r.type === 'expense');
-  const linkedIncomes = linkedRecords.filter(r => r.type === 'income');
+  const periodExpenses = recordsAfterTrendFilter.filter(r => r.type === 'expense');
+  const periodIncomes = recordsAfterTrendFilter.filter(r => r.type === 'income');
 
-  const totalExpense = linkedExpenses.reduce((sum, r) => sum + r.amount, 0);
-  const totalIncome = linkedIncomes.reduce((sum, r) => sum + r.amount, 0);
+  const totalExpense = periodExpenses.reduce((sum, r) => sum + r.amount, 0);
+  const totalIncome = periodIncomes.reduce((sum, r) => sum + r.amount, 0);
+  const selectedCategorySum = selectedCategory
+    ? linkedRecords.reduce((sum, r) => sum + (r.type === 'expense' ? r.amount : 0), 0)
+    : 0;
+
+  // Duplicate groups among active general records matching (date, type, amount, category)
+  const duplicateMap = new Map<string, AccountingRecord[]>();
+  activeRecords.filter(r => !r.isFixed).forEach(r => {
+    const key = `${r.date}|${r.type}|${r.amount}|${r.category}`;
+    const arr = duplicateMap.get(key) || [];
+    arr.push(r);
+    duplicateMap.set(key, arr);
+  });
+  const duplicateGroups = Array.from(duplicateMap.values()).filter(g => g.length >= 2);
 
   // Group by category for pie chart (reflects date range, search, and checked trend options; highlights selectedCategory)
   const expenseByCategory = pieExpenses.reduce((acc, curr) => {
@@ -719,10 +918,13 @@ export default function AccountingApp() {
     .map(([name, value]) => ({ name, value }))
     .sort((a, b) => b.value - a.value);
 
-  // Line Chart Data Logic: links with selectedCategory AND checked chartOptions
-  const recordsForLineChart = selectedCategory
-    ? filteredActiveRecords.filter(r => r.category === selectedCategory)
-    : filteredActiveRecords;
+  // Line Chart Data Logic: links with selectedCategory AND checked chartOptions; defaults to 6-month total expense curve
+  const isDefaultExpenseTrend = enabledOptions.length === 0 && !selectedCategory;
+  const recordsForLineChart = isDefaultExpenseTrend
+    ? records.filter(r => !r.isDeleted && r.type === 'expense')
+    : (selectedCategory
+      ? filteredActiveRecords.filter(r => r.category === selectedCategory)
+      : filteredActiveRecords);
 
   const activeTrendSeries: Array<{ id: string; key: string; label: string; color: string; match: (r: AccountingRecord) => boolean }> =
     enabledOptions.length > 0
@@ -741,12 +943,19 @@ export default function AccountingApp() {
             color: getDistinctColor(Math.max(0, pieData.findIndex(p => p.name === selectedCategory))),
             match: (r: AccountingRecord) => r.category === selectedCategory,
           }]
-        : [];
+        : [{
+            id: 'default-monthly-expense',
+            key: '月度總支出',
+            label: '月度總支出（含一般支出，不含固定）',
+            color: getDistinctColor(0),
+            match: (r: AccountingRecord) => r.type === 'expense',
+          }];
 
   const monthMap: Record<string, any> = {};
   recordsForLineChart.forEach(r => {
     const ym = r.date.substring(0, 7);
     if (!validYmRegex.test(ym)) return;
+    if (isDefaultExpenseTrend && currentMonth && ym > currentMonth) return;
     if (!monthMap[ym]) {
       monthMap[ym] = { name: ym };
       activeTrendSeries.forEach(s => { monthMap[ym][s.key] = 0; });
@@ -763,7 +972,25 @@ export default function AccountingApp() {
       if (item[s.key] === undefined) item[s.key] = 0;
     });
   });
-  const lineChartData = Object.values(monthMap).sort((a: any, b: any) => a.name.localeCompare(b.name));
+  const sortedTrendAll = Object.values(monthMap).sort((a: any, b: any) => a.name.localeCompare(b.name));
+  const lineChartData = isDefaultExpenseTrend && currentMonth ? sortedTrendAll.slice(-6) : sortedTrendAll;
+  const trendPeak = (() => {
+    if (lineChartData.length === 0 || activeTrendSeries.length === 0) return null;
+    const primaryKey = activeTrendSeries[0].key;
+    let best = lineChartData[0];
+    for (const row of lineChartData) {
+      if ((row[primaryKey] || 0) > (best[primaryKey] || 0)) best = row;
+    }
+    return best ? { name: best.name as string, value: Number(best[primaryKey] || 0), series: activeTrendSeries[0].label } : null;
+  })();
+
+  const availableCategories = Array.from(
+    new Set([
+      ...(recordType === 'income' ? DEFAULT_INCOME_CATEGORIES : DEFAULT_EXPENSE_CATEGORIES),
+      ...records.filter(r => !r.isDeleted && r.type === recordType && r.category).map(r => r.category),
+    ])
+  );
+  const quickPreviewItems = previewQuickTextLines(quickText);
 
   const handleClearTrendOptions = async () => {
     const updated = chartOptions.map(o => ({ ...o, enabled: false }));
@@ -840,7 +1067,7 @@ export default function AccountingApp() {
   return (
     <>
     {/* Tabs Navigation */}
-    <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '0.5rem' }}>
+    <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
       <button 
         onClick={() => setActiveTab('general')} 
         style={{ 
@@ -875,7 +1102,17 @@ export default function AccountingApp() {
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>切換帳本月份</span>
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.4rem', border: '1px solid var(--border-color)' }}
+                  onClick={() => handleMonthChange(shiftMonthString(currentMonth, -1))}
+                  title="上個月"
+                  aria-label="上個月"
+                >
+                  <ChevronLeft size={16} />
+                </button>
                 <input 
                   type="month" 
                   className="input-field" 
@@ -883,6 +1120,16 @@ export default function AccountingApp() {
                   value={currentMonth}
                   onChange={(e) => handleMonthChange(e.target.value)}
                 />
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.4rem', border: '1px solid var(--border-color)' }}
+                  onClick={() => handleMonthChange(shiftMonthString(currentMonth, 1))}
+                  title="下個月"
+                  aria-label="下個月"
+                >
+                  <ChevronRight size={16} />
+                </button>
                 <button 
                   type="button" 
                   className={`btn ${!currentMonth ? 'btn-primary' : 'btn-ghost'}`} 
@@ -909,7 +1156,7 @@ export default function AccountingApp() {
                 完整重抓
               </button>
               {syncStats && (
-                <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', padding: '0.2rem 0.5rem', borderRadius: '999px', backgroundColor: 'rgba(255,255,255,0.06)' }}>
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', padding: '0.2rem 0.5rem', borderRadius: '999px', backgroundColor: 'var(--bg-subtle)' }}>
                   {syncStats.mode === 'full'
                     ? `已完整同步 ${syncStats.totalFiles} 檔`
                     : syncStats.downloadedFiles === 0
@@ -946,13 +1193,10 @@ export default function AccountingApp() {
             <form onSubmit={handleAdd} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
           <div className="accounting-form-row">
             <select className="input-field" value={recordType} onChange={e => {
-              const val = e.target.value as any;
+              const val = e.target.value as 'expense' | 'income';
               setRecordType(val);
-              if (val === 'income') {
-                setCategory('收入');
-              } else if (category === '收入') {
-                setCategory('');
-              }
+              setIsCustomCategory(false);
+              setCategory(val === 'income' ? '薪資' : '吃飯');
             }}>
               <option value="expense">一般支出</option>
               <option value="income">收入</option>
@@ -967,23 +1211,40 @@ export default function AccountingApp() {
             }} required />
           </div>
           <div className="accounting-form-row">
-            <input type="number" className="input-field" placeholder="金額" value={amount} onChange={e => setAmount(e.target.value)} required />
-            <input type="text" list="category-options" className="input-field" placeholder="分類 (例如：吃飯)" value={category} onChange={e => setCategory(e.target.value)} required />
-            <datalist id="category-options">
-              <option value="吃飯" />
-              <option value="生活" />
-              <option value="交通" />
-              <option value="社交" />
-              <option value="衣著" />
-              <option value="設備" />
-              <option value="旅遊" />
-              <option value="小孩" />
-              <option value="玩具" />
-              <option value="雜支" />
-            </datalist>
+            <input type="number" className="input-field" placeholder="請輸入金額（例：150）" value={amount} onChange={e => setAmount(e.target.value)} required />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              <select
+                className="input-field"
+                value={isCustomCategory ? '__custom__' : (availableCategories.includes(category) ? category : '__custom__')}
+                onChange={e => {
+                  if (e.target.value === '__custom__') {
+                    setIsCustomCategory(true);
+                    setCategory('');
+                  } else {
+                    setIsCustomCategory(false);
+                    setCategory(e.target.value);
+                  }
+                }}
+              >
+                {availableCategories.map(cat => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+                <option value="__custom__">＋ 自訂分類...</option>
+              </select>
+              {isCustomCategory && (
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="輸入自訂分類名稱"
+                  value={category}
+                  onChange={e => setCategory(e.target.value)}
+                  required
+                />
+              )}
+            </div>
           </div>
-          <input type="text" className="input-field" placeholder="備註 (選填)" value={note} onChange={e => setNote(e.target.value)} />
-          <button type="submit" className="btn btn-primary"><Plus size={18}/> 新增</button>
+          <input type="text" className="input-field" placeholder="備註（例：午餐／中油加油／日用品）" value={note} onChange={e => setNote(e.target.value)} />
+          <button type="submit" className="btn btn-primary" style={{ padding: '0.7rem 1rem', fontWeight: 600 }}><Plus size={18}/> 確認新增紀錄</button>
             </form>
           )}
         </div>
@@ -1013,8 +1274,28 @@ export default function AccountingApp() {
                 placeholder={'2026/12/7 @Lily 肯德基 50元, 尿布 200元 @Enzo 模型 100元\n2026/12/8\n@Lily\n早餐 65元\n@Enzo\n加油 110元'}
                 style={{ fontFamily: 'monospace', fontSize: '0.88rem', lineHeight: 1.5, resize: 'vertical' }}
               />
+              {quickText.trim() && (
+                <div style={{ padding: '0.55rem 0.7rem', borderRadius: '0.5rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    即時解析預覽（共 {quickPreviewItems.length} 筆）
+                  </span>
+                  {quickPreviewItems.length === 0 ? (
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                      請填入「品項 金額元」（例如：早餐 65元），系統會在此預覽解析結果
+                    </span>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                      {quickPreviewItems.map((it, i) => (
+                        <span key={i} style={{ fontSize: '0.74rem', padding: '2px 7px', borderRadius: '6px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}>
+                          {it.date} · @{it.owner} · {it.desc} <strong>${it.amount.toLocaleString()}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.8rem', color: quickTextStatus.includes('失敗') ? 'var(--danger)' : '#10b981' }}>
+                <span style={{ fontSize: '0.8rem', color: quickTextStatus.includes('失敗') ? 'var(--danger)' : 'var(--success)' }}>
                   {quickTextStatus}
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -1051,7 +1332,7 @@ export default function AccountingApp() {
                 </div>
               </div>
               {isQuickArchiveOpen && (
-                <div style={{ marginTop: '0.35rem', padding: '0.75rem', borderRadius: '0.5rem', background: 'rgba(15, 23, 42, 0.65)', border: '1px solid var(--border-color)' }}>
+                <div style={{ marginTop: '0.35rem', padding: '0.75rem', borderRadius: '0.5rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
                     <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                       每日 00:00 自動備份歸檔（accounting/快速記帳_歷史備份.txt）
@@ -1119,20 +1400,47 @@ export default function AccountingApp() {
         </div>
 
         <div className="glass-panel accounting-stats-box accounting-stats-grid" style={{ padding: '1.5rem' }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>總收入</div>
-            <div data-testid="stat-total-income" className="stat-value" style={{ color: '#ef4444' }}>${totalIncome}</div>
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>明細總支出</div>
-            <div data-testid="stat-total-expense" className="stat-value" style={{ color: '#10b981' }}>${totalExpense}</div>
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>結餘</div>
-            <div data-testid="stat-balance" className="stat-value" style={{ color: totalIncome - totalExpense >= 0 ? '#ef4444' : '#10b981' }}>
-              ${totalIncome - totalExpense}
-            </div>
-          </div>
+          {isLoading && !hasLoadedOnce && records.length === 0 ? (
+            <>
+              <div className="skeleton-pulse" style={{ height: '56px' }} />
+              <div className="skeleton-pulse" style={{ height: '56px' }} />
+              <div className="skeleton-pulse" style={{ height: '56px' }} />
+            </>
+          ) : (
+            <>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>總收入</div>
+                <div data-testid="stat-total-income" className="stat-value" style={{ color: 'var(--success)' }}>
+                  {totalIncome < 0 ? `-$${Math.abs(totalIncome).toLocaleString()}` : `$${totalIncome.toLocaleString()}`}
+                </div>
+                {totalIncome === 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ fontSize: '0.72rem', padding: '0.15rem 0.4rem', marginTop: '0.2rem', color: 'var(--accent-primary)' }}
+                    onClick={() => {
+                      setIsFormExpanded(true);
+                      setRecordType('income');
+                      setIsCustomCategory(false);
+                      setCategory('薪資');
+                    }}
+                  >
+                    ＋ 記一筆收入
+                  </button>
+                )}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>明細總支出</div>
+                <div data-testid="stat-total-expense" className="stat-value" style={{ color: 'var(--text-primary)' }}>${totalExpense.toLocaleString()}</div>
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginBottom: '0.25rem' }}>結餘</div>
+                <div data-testid="stat-balance" className="stat-value" style={{ color: totalIncome - totalExpense >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                  {totalIncome - totalExpense < 0 ? `-$${Math.abs(totalIncome - totalExpense).toLocaleString()}` : `$${(totalIncome - totalExpense).toLocaleString()}`}
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="glass-panel accounting-chart-box accounting-pie-box" style={{ padding: '1.5rem', minHeight: '420px', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -1205,7 +1513,7 @@ export default function AccountingApp() {
                         );
                       })}
                     </Pie>
-                    <PieTooltip formatter={(value) => `$${value}`} />
+                    <PieTooltip formatter={(value) => `$${Number(value || 0).toLocaleString()}`} />
                   </RePieChart>
                 </ResponsiveContainer>
               </div>
@@ -1219,7 +1527,7 @@ export default function AccountingApp() {
                       type="button"
                       data-testid="pie-category-chip"
                       data-category={entry.name}
-                      title={`${entry.name} $${entry.value} (${pct}%)`}
+                      title={`${entry.name} $${entry.value.toLocaleString()} (${pct}%)`}
                       onClick={() => handlePieCategoryClick(entry.name)}
                       style={{
                         display: 'flex',
@@ -1230,18 +1538,18 @@ export default function AccountingApp() {
                         minWidth: 0,
                         padding: '0.35rem 0.25rem',
                         borderRadius: '0.6rem',
-                        border: isSelected ? '1px solid var(--accent-primary)' : '1px solid rgba(255,255,255,0.12)',
-                        backgroundColor: isSelected ? 'rgba(59,130,246,0.22)' : 'rgba(255,255,255,0.06)',
+                        border: isSelected ? '1.5px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                        backgroundColor: isSelected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
                         color: 'var(--text-primary)',
                         cursor: 'pointer',
                       }}
                     >
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', maxWidth: '100%', minWidth: 0 }}>
                         <span style={{ width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0, backgroundColor: getDistinctColor(idx) }} />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem' }}>{entry.name}</span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: isSelected ? 700 : 500 }}>{entry.name}</span>
                       </span>
                       <span style={{ color: 'var(--text-secondary)', fontSize: '0.7rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
-                        ${entry.value}{isMobile ? ` · ${pct}%` : ''}
+                        ${entry.value.toLocaleString()} · {pct}%
                       </span>
                     </button>
                   );
@@ -1264,7 +1572,14 @@ export default function AccountingApp() {
         
         <div className="glass-panel accounting-chart-box accounting-trend-box" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <h3 style={{ margin: 0 }}>自訂月度花費趨勢</h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0 }}>{isDefaultExpenseTrend ? '月度花費趨勢' : '自訂月度花費趨勢'}</h3>
+              {trendPeak && (
+                <span style={{ fontSize: '0.74rem', padding: '2px 8px', borderRadius: '999px', background: 'var(--accent-gold-soft)', color: 'var(--text-primary)', fontWeight: 600 }}>
+                  峰值：{trendPeak.name} ${trendPeak.value.toLocaleString()}
+                </span>
+              )}
+            </div>
             <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
               <select className="input-field" value={newOptionMatchType} onChange={e => setNewOptionMatchType(e.target.value as 'category'|'note')} style={{ width: 'auto', padding: '0.25rem', fontSize: '0.85rem' }}>
                 <option value="note">比對備註</option>
@@ -1276,10 +1591,10 @@ export default function AccountingApp() {
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
             {chartOptions.map((opt, i) => (
-              <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', backgroundColor: 'rgba(255,255,255,0.1)', padding: '0.2rem 0.5rem', borderRadius: '1rem', fontSize: '0.8rem', cursor: 'pointer' }}>
+              <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-color)', padding: '0.2rem 0.5rem', borderRadius: '1rem', fontSize: '0.8rem', cursor: 'pointer' }}>
                 <input type="checkbox" checked={opt.enabled} onChange={() => handleToggleChartOption(opt.id)} style={{ margin: 0 }} />
                 <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: opt.enabled ? getDistinctColor(i) : 'gray' }} />
-                <span style={{ color: opt.enabled ? 'inherit' : 'gray' }}>{opt.keyword} ({opt.matchType === 'category' ? '分類' : '備註'})</span>
+                <span style={{ color: opt.enabled ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{opt.keyword} ({opt.matchType === 'category' ? '分類' : '備註'})</span>
                 <button type="button" onClick={(e) => { e.preventDefault(); handleRemoveChartOption(opt.id); }} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: 0, marginLeft: '0.25rem' }}>&times;</button>
               </label>
             ))}
@@ -1300,11 +1615,11 @@ export default function AccountingApp() {
               )}
               <div style={{ flex: 1, minHeight: isMobile ? '200px' : 0 }}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={lineChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
+                  <LineChart data={lineChartData} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
                     <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={12} tickMargin={10} />
-                    <YAxis stroke="var(--text-secondary)" fontSize={12} width={60} tickFormatter={(value) => `$${value}`} />
-                    <LineTooltip contentStyle={{ backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '0.5rem' }} />
+                    <YAxis stroke="var(--text-secondary)" fontSize={12} width={64} tickFormatter={(value) => `$${Number(value).toLocaleString()}`} />
+                    <LineTooltip formatter={(value: any) => `$${Number(value || 0).toLocaleString()}`} contentStyle={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '0.5rem' }} />
                     <Legend wrapperStyle={{ fontSize: '0.85rem' }} />
                     {activeTrendSeries.map((s) => (
                       <Line
@@ -1313,7 +1628,7 @@ export default function AccountingApp() {
                         dataKey={s.key}
                         name={s.label}
                         stroke={s.color}
-                        strokeWidth={2}
+                        strokeWidth={2.5}
                         isAnimationActive={false}
                         dot={{ r: 4 }}
                         activeDot={{ r: 6 }}
@@ -1325,7 +1640,7 @@ export default function AccountingApp() {
             </div>
           ) : (
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', textAlign: 'center' }}>
-              請勾選上方項目，或點擊左側「各項支出占比」任一分類來顯示趨勢
+              {isLoading && !hasLoadedOnce ? '載入趨勢資料中...' : '請勾選上方項目，或點擊左側「各項支出占比」任一分類來顯示趨勢'}
             </div>
           )}
         </div>
@@ -1336,6 +1651,16 @@ export default function AccountingApp() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               <h3 style={{ margin: 0 }}>紀錄明細</h3>
+              {duplicateGroups.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setIsDuplicateModalOpen(true)}
+                  style={{ fontSize: '0.78rem', padding: '0.2rem 0.6rem', backgroundColor: 'var(--accent-gold-soft)', color: 'var(--warning)', fontWeight: 600, borderRadius: '999px' }}
+                >
+                  <AlertTriangle size={13} /> 發現 {duplicateGroups.length} 組疑似重複
+                </button>
+              )}
               {selectedCategory && (
                 <button className="btn btn-ghost" type="button" onClick={() => setSelectedCategory(null)} style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', padding: '0.2rem 0.5rem' }}>
                   <FilterX size={14} style={{ marginRight: '0.25rem' }} /> 清除分類 ({selectedCategory})
@@ -1356,7 +1681,25 @@ export default function AccountingApp() {
             />
           </div>
 
-          {activeRecords.length === 0 ? (
+          {selectedCategory && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', padding: '0.55rem 0.85rem', borderRadius: '0.6rem', backgroundColor: 'var(--accent-gold-soft)', border: '1px solid var(--accent-gold)', fontSize: '0.84rem' }}>
+              <span>
+                分類篩選中：<strong>{selectedCategory}</strong>（共 {linkedRecords.length} 筆，小計 <strong>${selectedCategorySum.toLocaleString()}</strong>；上方總計維持本期全區間）
+              </span>
+              <button type="button" className="btn btn-ghost" onClick={() => setSelectedCategory(null)} style={{ padding: '0.2rem 0.5rem', fontSize: '0.78rem', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                顯示全部
+              </button>
+            </div>
+          )}
+
+          {isLoading && !hasLoadedOnce && activeRecords.length === 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+              <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>同步並載入帳本紀錄中...</div>
+              <div className="skeleton-pulse" style={{ height: '54px' }} />
+              <div className="skeleton-pulse" style={{ height: '54px' }} />
+              <div className="skeleton-pulse" style={{ height: '54px' }} />
+            </div>
+          ) : activeRecords.length === 0 ? (
             <p>本月尚無紀錄。</p>
           ) : (
             <>
@@ -1375,13 +1718,21 @@ export default function AccountingApp() {
               {/* Fixed Expenses */}
               {(displayFixedRecords.length > 0 || !selectedCategory) && (
                 <div>
-                  <h4 style={{ color: 'var(--text-secondary)', marginBottom: '0.5rem', fontSize: '0.9rem', marginTop: '1rem' }}>
-                    固定支出 ({sortedFixedRecords.length})
-                  </h4>
-                  {displayFixedRecords.length === 0 ? <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>無</p> : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                      {sortedFixedRecords.map(r => renderRecordItem(r))}
-                    </div>
+                  <div
+                    onClick={() => setIsFixedListExpanded(prev => !prev)}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer', marginBottom: '0.5rem', marginTop: '1rem' }}
+                  >
+                    {isFixedListExpanded ? <ChevronDown size={16} color="var(--text-secondary)" /> : <ChevronRight size={16} color="var(--text-secondary)" />}
+                    <h4 style={{ color: 'var(--text-secondary)', margin: 0, fontSize: '0.9rem' }}>
+                      固定支出 ({sortedFixedRecords.length})
+                    </h4>
+                  </div>
+                  {isFixedListExpanded && (
+                    displayFixedRecords.length === 0 ? <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>無</p> : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                        {sortedFixedRecords.map(r => renderRecordItem(r))}
+                      </div>
+                    )
                   )}
                 </div>
               )}
@@ -1408,9 +1759,14 @@ export default function AccountingApp() {
       {token && folderId && (
         <FixedExpensesModal 
           isOpen={isFixedExpensesModalOpen}
-          onClose={() => setIsFixedExpensesModalOpen(false)}
+          onClose={() => {
+            setIsFixedExpensesModalOpen(false);
+            setEditingFixedId(null);
+          }}
           token={token}
           folderId={folderId}
+          initialEditId={editingFixedId}
+          onChanged={(updated) => setFixedExpenses(updated)}
         />
       )}
       {token && folderId && (
@@ -1420,6 +1776,61 @@ export default function AccountingApp() {
           token={token}
           folderId={folderId}
         />
+      )}
+      {isDuplicateModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: '1rem' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '540px', maxHeight: '80vh', display: 'flex', flexDirection: 'column', padding: '1.5rem', gap: '1rem', position: 'relative' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <AlertTriangle size={18} color="var(--warning)" /> 疑似重複記帳檢核 ({duplicateGroups.length} 組)
+              </h3>
+              <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => setIsDuplicateModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {duplicateGroups.length === 0 ? (
+                <p style={{ textAlign: 'center', padding: '1.5rem 0' }}>目前已無疑似重複紀錄。</p>
+              ) : duplicateGroups.map((grp, gIdx) => (
+                <div key={gIdx} style={{ padding: '0.75rem', borderRadius: '0.6rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: '0.9rem' }}>
+                      {grp[0].date} · {grp[0].category} · ${grp[0].amount.toLocaleString()}（共 {grp.length} 筆）
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ padding: '0.25rem 0.6rem', fontSize: '0.76rem' }}
+                      onClick={() => handleDeduplicateGroup(grp)}
+                    >
+                      保留最佳一筆、刪除其餘 {grp.length - 1} 筆
+                    </button>
+                  </div>
+                  {grp.map(item => (
+                    <div key={item.id} style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', paddingLeft: '0.4rem' }}>
+                      • {item.creator ? `@${item.creator} ` : ''}{item.note || '(無備註)'}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {undoDeletedRecord && (
+        <div className="toast-snackbar" role="status">
+          <span style={{ fontSize: '0.88rem' }}>
+            已刪除「{undoDeletedRecord.category} ${undoDeletedRecord.amount.toLocaleString()}」
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
+            onClick={handleUndoDelete}
+          >
+            <RotateCcw size={13} /> 復原
+          </button>
+        </div>
       )}
     </>
   );

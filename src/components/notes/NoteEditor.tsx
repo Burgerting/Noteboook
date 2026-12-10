@@ -12,6 +12,15 @@ interface NoteEditorProps {
   note: NoteItem;
   folderName?: string;
   onPinToWidget?: (content: string) => void;
+  onNoteContentChange?: (noteId: string, content: string, modifiedTime?: string) => void;
+}
+
+function normalizePreviewMarkdown(raw: string): string {
+  // Cleanly format task-list inline headings (e.g. "- [ ] # 0723", "- [ ] 1. - # 我愛老貝") without changing checkbox order
+  return raw.replace(
+    /^(\s*(?:[*+-]|\d+\.)\s+\[[ xX]\]\s+)(?:\d+\.\s*[-–]\s*)?#{1,6}\s+(.+)$/gm,
+    '$1**$2**'
+  );
 }
 
 const ResizableImage = ({ 
@@ -108,7 +117,7 @@ const ResizableImage = ({
   );
 };
 
-export default function NoteEditor({ note, folderName = '', onPinToWidget }: NoteEditorProps) {
+export default function NoteEditor({ note, folderName = '', onPinToWidget, onNoteContentChange }: NoteEditorProps) {
   const { token, activeFolderId: folderId } = useAuth();
   
   const [content, setContent] = useState('');
@@ -116,6 +125,9 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget }: Not
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string>(() =>
+    note.modifiedTime ? new Date(note.modifiedTime).toLocaleTimeString('zh-TW', { hour12: false }) : ''
+  );
   const [mode, setMode] = useState<'edit' | 'preview'>('preview');
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -139,6 +151,8 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget }: Not
         if (isMounted) {
           setContent(text);
           setOriginalContent(text);
+          setLastSavedAt(note.modifiedTime ? new Date(note.modifiedTime).toLocaleTimeString('zh-TW', { hour12: false }) : '');
+          onNoteContentChange?.(note.id, text, note.modifiedTime);
           if (folderId) {
             updateWidgetNoteContent({
               noteId: note.id,
@@ -169,6 +183,8 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget }: Not
       const { mergedContent, serverModifiedTime } = await syncNote(token, note.id, originalContent, contentToSave);
       setContent(mergedContent);
       setOriginalContent(mergedContent);
+      setLastSavedAt(new Date(serverModifiedTime || Date.now()).toLocaleTimeString('zh-TW', { hour12: false }));
+      onNoteContentChange?.(note.id, mergedContent, serverModifiedTime);
       if (folderId) {
         updateWidgetNoteContent({
           noteId: note.id,
@@ -188,6 +204,16 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget }: Not
       setIsSaving(false);
     }
   };
+
+  // Debounced auto-save after 1.5s of inactivity
+  useEffect(() => {
+    if (isLoading || isSaving || !token || content === originalContent) return;
+    const timer = window.setTimeout(() => {
+      handleSave(content);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [content, originalContent, isLoading, isSaving, token, note.id]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -302,27 +328,44 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget }: Not
   }
 
   const isDirty = content !== originalContent;
+  const wordCount = content.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\s+/g, '').length;
+  const todoMatches = Array.from(content.matchAll(/^\s*(?:>\s*)*(?:[*+-]|\d+\.)\s+\[([ xX])\]/gm));
+  const todoTotal = todoMatches.length;
+  const todoDone = todoMatches.filter(m => m[1].toLowerCase() === 'x').length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* Header & Toolbar */}
-      <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-        <h2 style={{ margin: 0, fontSize: '1.25rem' }}>{note.name}</h2>
+      <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', minWidth: 0 }}>
+          <h2 style={{ margin: 0, fontSize: '1.25rem' }}>{note.name}</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+            <span>{wordCount} 字</span>
+            {todoTotal > 0 && (
+              <span style={{ padding: '1px 7px', borderRadius: '999px', backgroundColor: 'var(--accent-gold-soft)', color: 'var(--text-primary)', fontWeight: 600 }}>
+                待辦 {todoDone}/{todoTotal} 完成
+              </span>
+            )}
+            <span>
+              {isSaving ? '自動儲存中...' : isDirty ? '有未儲存變更（即將自動儲存）' : lastSavedAt ? `已儲存 ${lastSavedAt}` : '已同步'}
+            </span>
+          </div>
+        </div>
         
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           
           {/* Mode Switcher */}
-          <div style={{ display: 'flex', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-sm)', padding: '0.25rem', marginRight: '0.5rem' }}>
-            <button className={`btn ${mode === 'edit' ? 'btn-primary' : 'btn-ghost'}`} style={{ padding: '0.4rem', fontSize: '0.85rem' }} onClick={() => setMode('edit')} title="編輯模式">
-              <Edit3 size={16} /> 編輯
+          <div style={{ display: 'flex', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.2rem', marginRight: '0.25rem' }}>
+            <button className={`btn ${mode === 'edit' ? 'btn-primary' : 'btn-ghost'}`} style={{ padding: '0.35rem 0.5rem', fontSize: '0.84rem' }} onClick={() => setMode('edit')} title="編輯模式">
+              <Edit3 size={15} /> 編輯
             </button>
-            <button className={`btn ${mode === 'preview' ? 'btn-primary' : 'btn-ghost'}`} style={{ padding: '0.4rem', fontSize: '0.85rem' }} onClick={() => setMode('preview')} title="預覽模式">
-              <Eye size={16} /> 預覽
+            <button className={`btn ${mode === 'preview' ? 'btn-primary' : 'btn-ghost'}`} style={{ padding: '0.35rem 0.5rem', fontSize: '0.84rem' }} onClick={() => setMode('preview')} title="預覽模式">
+              <Eye size={15} /> 預覽
             </button>
           </div>
 
           {/* Formatting Toolbar */}
-          <div style={{ display: 'flex', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-sm)', padding: '0.25rem', marginRight: '0.5rem' }}>
+          <div style={{ display: 'flex', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.2rem', marginRight: '0.25rem' }}>
             <button className="btn btn-ghost" style={{ padding: '0.4rem' }} onClick={() => insertText('- ')} title="圓點列表">
               <List size={16} />
             </button>
@@ -450,7 +493,7 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget }: Not
                 ),
               }}
             >
-              {content || '*尚未輸入任何內容。*'}
+              {normalizePreviewMarkdown(content) || '*尚未輸入任何內容。*'}
             </ReactMarkdown>
           </div>
         )}

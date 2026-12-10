@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../store/AuthContext';
 import { syncCreditCards } from '../../lib/accountingSync';
 import type { CreditCardRecord } from '../../lib/accountingSync';
-import { Plus, Trash2, RefreshCw, CreditCard, Mail, Key, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Trash2, RefreshCw, CreditCard, Mail, Key, ChevronDown, ChevronUp, Save, Check } from 'lucide-react';
 import { getNationalId, saveNationalId } from '../../lib/idStorage';
 import { fetchRecentCreditCardEmails } from '../../lib/gmailApi';
 
@@ -23,6 +23,8 @@ export default function CreditCardTab() {
   const [filterMonth, setFilterMonth] = useState('all');
   const [filterOwner, setFilterOwner] = useState('all');
   const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
+  const [dirtyIds, setDirtyIds] = useState<Set<string>>(() => new Set());
+  const [savedRecordId, setSavedRecordId] = useState<string | null>(null);
 
   const normalizeOwnerName = (name?: string) => {
     const trimmed = (name || '').trim();
@@ -253,11 +255,28 @@ export default function CreditCardTab() {
 
   const handleEditRecord = (id: string, field: 'bank' | 'amount' | 'note', value: any) => {
     updateRecords(records.map(r => r.id === id ? { ...r, [field]: value } : r));
+    setDirtyIds(prev => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
   };
 
-  const handleSaveSync = () => {
+  const handleSaveSync = async (recordId?: string) => {
     if (token && folderId) {
-      syncCreditCards(token, folderId, records).then(updateRecords);
+      const updated = await syncCreditCards(token, folderId, records);
+      updateRecords(updated);
+      if (recordId) {
+        setDirtyIds(prev => {
+          const next = new Set(prev);
+          next.delete(recordId);
+          return next;
+        });
+        setSavedRecordId(recordId);
+        window.setTimeout(() => setSavedRecordId(curr => (curr === recordId ? null : curr)), 2500);
+      } else {
+        setDirtyIds(new Set());
+      }
     }
   };
 
@@ -317,7 +336,7 @@ export default function CreditCardTab() {
             </h3>
           </div>
 
-          <button type="button" className="btn btn-ghost" onClick={(e) => { e.preventDefault(); handleScanGmail(); }} disabled={isScanning} style={{ fontSize: '0.9rem', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', border: '1px solid rgba(255,255,255,0.1)', padding: '0.75rem' }}>
+          <button type="button" className="btn btn-ghost" onClick={(e) => { e.preventDefault(); handleScanGmail(); }} disabled={isScanning} style={{ fontSize: '0.9rem', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', border: '1px solid var(--border-color)', padding: '0.75rem' }}>
             <Mail size={18} className={isScanning ? 'animate-pulse' : ''} />
             {isScanning ? '掃描中...' : '自動掃描 Gmail'}
           </button>
@@ -453,7 +472,7 @@ export default function CreditCardTab() {
 
                 return (
                   <div key={year} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                    <div style={{ paddingBottom: '0.5rem', borderBottom: '2px solid rgba(255,255,255,0.2)', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+                    <div style={{ paddingBottom: '0.5rem', borderBottom: '2px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
                       <h4 style={{ margin: 0, fontSize: '1.3rem', color: 'var(--accent-primary)' }}>{year} 年度</h4>
                       <span style={{ fontSize: '1.1rem', fontWeight: 'bold', color: 'var(--danger)' }}>
                         年度總計: ${yearlyTotal.toLocaleString()}
@@ -465,8 +484,8 @@ export default function CreditCardTab() {
                       const totalForMonth = monthRecords.reduce((sum, r) => sum + r.amount, 0);
 
                       return (
-                        <div key={month} style={{ border: '1px solid rgba(255,255,255,0.1)', borderRadius: '0.75rem', overflow: 'hidden' }}>
-                          <div style={{ backgroundColor: 'rgba(255,255,255,0.05)', padding: '0.75rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+                        <div key={month} style={{ border: '1px solid var(--border-color)', borderRadius: '0.75rem', overflow: 'hidden' }}>
+                          <div style={{ backgroundColor: 'var(--bg-subtle)', padding: '0.75rem 1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)' }}>
                             <strong style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}>{month} 帳單</strong>
                             <span style={{ color: 'var(--danger)', fontWeight: 'bold' }}>小計: ${totalForMonth.toLocaleString()}</span>
                           </div>
@@ -476,9 +495,11 @@ export default function CreditCardTab() {
                               const displayOwner = normalizeOwnerName(r.owner);
                               const hasBreakdown = Boolean((r.summaryItems && r.summaryItems.length > 0) || (r.transactions && r.transactions.length > 0));
                               const isExpanded = !!expandedDetails[r.id];
+                              const isDirty = dirtyIds.has(r.id);
+                              const justSaved = savedRecordId === r.id;
 
                               return (
-                              <div key={r.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.5rem 0.75rem', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: '0.5rem' }}>
+                              <div key={r.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.5rem 0.75rem', backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: '0.5rem' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                                   <div style={{ flex: 1, minWidth: 0 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -487,11 +508,11 @@ export default function CreditCardTab() {
                                         type="text"
                                         value={r.bank}
                                         onChange={(e) => handleEditRecord(r.id, 'bank', e.target.value)}
-                                        onBlur={handleSaveSync}
-                                        style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'white', padding: '2px 4px', borderRadius: '4px', fontSize: '1rem', fontWeight: 'bold', width: '100px' }}
+                                        onBlur={() => handleSaveSync(r.id)}
+                                        style={{ background: 'var(--bg-input)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', padding: '2px 6px', borderRadius: '4px', fontSize: '1rem', fontWeight: 'bold', width: '100px' }}
                                       />
                                       {displayOwner && (
-                                        <span style={{ fontSize: '0.75rem', backgroundColor: 'rgba(255,255,255,0.1)', padding: '2px 6px', borderRadius: '12px', color: 'var(--accent-primary)', marginLeft: '4px' }}>
+                                        <span style={{ fontSize: '0.75rem', backgroundColor: 'var(--accent-soft)', padding: '2px 6px', borderRadius: '12px', color: 'var(--accent-primary)', marginLeft: '4px', fontWeight: 600 }}>
                                           {displayOwner}
                                         </span>
                                       )}
@@ -500,7 +521,7 @@ export default function CreditCardTab() {
                                           type="button"
                                           className="btn btn-ghost"
                                           onClick={() => setExpandedDetails(prev => ({ ...prev, [r.id]: !prev[r.id] }))}
-                                          style={{ padding: '2px 8px', fontSize: '0.75rem', color: 'var(--accent-primary)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                          style={{ padding: '2px 8px', fontSize: '0.75rem', color: 'var(--accent-primary)', border: '1px solid var(--border-color)', borderRadius: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                                         >
                                           {isExpanded ? '收合細項' : `查看消費細項 (${r.transactions?.length || r.summaryItems?.length || 0}筆)`}
                                           {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
@@ -513,7 +534,7 @@ export default function CreditCardTab() {
                                       </div>
                                     )}
                                   </div>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0, flexWrap: 'wrap' }}>
                                     <span style={{ fontWeight: 'bold', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '2px' }}>
                                       $
                                       <input 
@@ -528,20 +549,35 @@ export default function CreditCardTab() {
                                         }}
                                         onBlur={() => {
                                           if (r.amount === '-' as any) handleEditRecord(r.id, 'amount', 0);
-                                          handleSaveSync();
+                                          handleSaveSync(r.id);
                                         }}
                                         placeholder="0"
-                                        style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'white', padding: '2px 4px', borderRadius: '4px', textAlign: 'right', fontSize: '1rem', fontWeight: 'bold', width: '90px' }}
+                                        style={{ background: 'var(--bg-input)', border: isDirty ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)', color: 'var(--text-primary)', padding: '2px 6px', borderRadius: '4px', textAlign: 'right', fontSize: '1rem', fontWeight: 'bold', width: '92px' }}
                                       />
                                     </span>
-                                    <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)}>
+                                    {isDirty && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-primary"
+                                        onClick={() => handleSaveSync(r.id)}
+                                        style={{ padding: '0.2rem 0.55rem', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                                      >
+                                        <Save size={13} /> 儲存
+                                      </button>
+                                    )}
+                                    {!isDirty && justSaved && (
+                                      <span style={{ fontSize: '0.76rem', color: 'var(--success)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
+                                        <Check size={13} /> 已儲存
+                                      </span>
+                                    )}
+                                    <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem' }} onClick={() => handleDelete(r.id)} aria-label="刪除信用卡帳單">
                                       <Trash2 size={16} color="var(--danger)" />
                                     </button>
                                   </div>
                                 </div>
 
                                 {hasBreakdown && isExpanded && (
-                                  <div style={{ marginTop: '0.25rem', padding: '0.75rem', backgroundColor: 'rgba(0,0,0,0.22)', borderRadius: '0.5rem', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                  <div style={{ marginTop: '0.25rem', padding: '0.75rem', backgroundColor: 'var(--bg-secondary)', borderRadius: '0.5rem', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                                     {r.summaryItems && r.summaryItems.length > 0 && (
                                       <div>
                                         <div style={{ fontSize: '0.78rem', fontWeight: 'bold', color: 'var(--accent-primary)', marginBottom: '0.4rem' }}>
@@ -551,7 +587,7 @@ export default function CreditCardTab() {
                                           {r.summaryItems.map((s, sIdx) => (
                                             <span
                                               key={`${s.merchant}-${sIdx}`}
-                                              style={{ fontSize: '0.78rem', backgroundColor: 'rgba(255,255,255,0.07)', padding: '3px 8px', borderRadius: '6px', color: 'var(--text-primary)' }}
+                                              style={{ fontSize: '0.78rem', backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', padding: '3px 8px', borderRadius: '6px', color: 'var(--text-primary)' }}
                                             >
                                               {s.merchant}{s.count > 1 ? ` (${s.count}筆)` : ''}: ${s.amount.toLocaleString()}
                                             </span>
@@ -569,7 +605,7 @@ export default function CreditCardTab() {
                                           {r.transactions.map((tx, tIdx) => (
                                             <div
                                               key={`${tx.date}-${tx.merchant}-${tIdx}`}
-                                              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', padding: '2px 4px', borderBottom: '1px dashed rgba(255,255,255,0.06)' }}
+                                              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', padding: '2px 4px', borderBottom: '1px dashed var(--border-color)' }}
                                             >
                                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
                                                 <span style={{ color: 'var(--text-secondary)', fontFamily: 'monospace', flexShrink: 0 }}>{tx.date}</span>

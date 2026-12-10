@@ -7,7 +7,7 @@ import NotesApp from './components/notes/NotesApp';
 import AccountingApp from './components/accounting/AccountingApp';
 import TravelApp from './components/travel/TravelApp';
 import FoodApp from './components/food/FoodApp';
-import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils } from 'lucide-react';
+import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils, Sun, Moon } from 'lucide-react';
 import { getOrCreatePersonalFolder } from './lib/drive';
 import FolderSelectModal from './components/FolderSelect';
 import { getPendingWidgetNote, onWidgetOpenNote } from './lib/stickyWidget';
@@ -34,6 +34,28 @@ function MainApp() {
   const activeApp = location.pathname.startsWith('/accounting') ? 'accounting' : location.pathname.startsWith('/travel') ? 'travel' : location.pathname.startsWith('/food') ? 'food' : 'notes';
   const [isInitializing, setIsInitializing] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [theme, setTheme] = useState<'cream' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('junhouse_theme') === 'dark' ? 'dark' : 'cream';
+    } catch {
+      return 'cream';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('junhouse_theme', theme);
+    } catch {
+      // Ignore storage error
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0f172a' : '#FFF8E7');
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme(prev => (prev === 'cream' ? 'dark' : 'cream'));
   
   const closeSidebar = () => setIsSidebarOpen(false);
   
@@ -94,7 +116,7 @@ function MainApp() {
 
   if (isInitializing || !personalFolderId) {
     return (
-      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-dark)', color: 'var(--text-primary)' }}>
+      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
         <Loader2 className="animate-spin" size={48} color="var(--accent-primary)" />
         <span style={{ marginLeft: '1rem', fontSize: '1.2rem' }}>初始化您的個人空間...</span>
       </div>
@@ -120,16 +142,19 @@ function MainApp() {
 
       {/* Global Sidebar */}
       <div className={`global-sidebar ${isSidebarOpen ? 'open' : ''}`}>
-        <div style={{ padding: '0 1.5rem', marginBottom: '2rem' }}>
+        <div style={{ padding: '0 1.5rem', marginBottom: '2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <h1 style={{ 
             fontSize: '1.5rem', margin: 0, fontWeight: 800, 
-            background: 'linear-gradient(to right, #60a5fa, #3b82f6)', 
+            background: 'linear-gradient(to right, var(--accent-primary), var(--accent-secondary))', 
             WebkitBackgroundClip: 'text', 
             WebkitTextFillColor: 'transparent',
             letterSpacing: '-0.05em'
           }}>
             JunHouse
           </h1>
+          <span style={{ fontSize: '0.7rem', padding: '2px 7px', borderRadius: '999px', background: 'var(--accent-gold-soft)', color: 'var(--text-primary)', fontWeight: 600 }}>
+            {theme === 'cream' ? '暖陽奶油' : '深色模式'}
+          </span>
         </div>
 
         {/* Personal Section */}
@@ -169,8 +194,8 @@ function MainApp() {
                   }}
                   style={{ justifyContent: 'space-between' }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', overflow: 'hidden' }}>
-                    <Users size={16} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0, flex: 1 }}>
+                    <Users size={16} style={{ flexShrink: 0 }} />
                     {editingFolderId === folder.id ? (
                       <input
                         autoFocus
@@ -178,11 +203,11 @@ function MainApp() {
                         onChange={e => setEditFolderName(e.target.value)}
                         onBlur={() => saveFolderName(folder.id)}
                         onKeyDown={e => e.key === 'Enter' && saveFolderName(folder.id)}
-                        style={{ width: '100px', padding: '4px', fontSize: '0.9rem', color: '#000', borderRadius: '4px', border: 'none' }}
+                        style={{ width: '100%', minWidth: 0, padding: '4px', fontSize: '0.9rem', color: '#000', borderRadius: '4px', border: 'none' }}
                         onClick={e => e.stopPropagation()}
                       />
                     ) : (
-                      <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 500 }}>
+                      <span style={{ wordBreak: 'break-word', lineHeight: 1.35, fontWeight: 500, fontSize: '0.92rem' }}>
                         {folder.customName || folder.originalName}
                       </span>
                     )}
@@ -218,9 +243,21 @@ function MainApp() {
               <Menu size={22} />
             </button>
             <span className="mobile-brand-title">JunHouse</span>
-            <button className="btn btn-ghost top-navbar-logout-mobile" onClick={logout}>
-              <LogOut size={16} /> 登出
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={toggleTheme}
+                aria-label={theme === 'cream' ? '切換為深色模式' : '切換為暖陽奶油模式'}
+                title={theme === 'cream' ? '切換為深色模式' : '切換為暖陽奶油模式'}
+                style={{ padding: '0.35rem 0.45rem' }}
+              >
+                {theme === 'cream' ? <Moon size={16} /> : <Sun size={16} />}
+              </button>
+              <button className="btn btn-ghost top-navbar-logout-mobile" onClick={logout}>
+                <LogOut size={16} /> 登出
+              </button>
+            </div>
           </div>
           <div className="nav-tabs">
             <button 
@@ -248,9 +285,22 @@ function MainApp() {
               <Utensils size={18} /> 吃什麼
             </button>
           </div>
-          <button className="btn btn-ghost top-navbar-logout-desktop" onClick={logout}>
-            <LogOut size={16} /> 登出
-          </button>
+          <div className="top-navbar-logout-desktop" style={{ alignItems: 'center', gap: '0.35rem', padding: 0 }}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={toggleTheme}
+              aria-label={theme === 'cream' ? '切換為深色模式' : '切換為暖陽奶油模式'}
+              title={theme === 'cream' ? '切換為深色模式' : '切換為暖陽奶油模式'}
+              style={{ padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}
+            >
+              {theme === 'cream' ? <Moon size={15} /> : <Sun size={15} />}
+              <span>{theme === 'cream' ? '深色' : '奶油'}</span>
+            </button>
+            <button className="btn btn-ghost" style={{ padding: '0.5rem 0.85rem', fontSize: '0.85rem' }} onClick={logout}>
+              <LogOut size={16} /> 登出
+            </button>
+          </div>
         </nav>
 
         {/* App Content */}

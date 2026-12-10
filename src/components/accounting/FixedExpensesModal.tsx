@@ -9,9 +9,11 @@ interface FixedExpensesModalProps {
   onClose: () => void;
   token: string;
   folderId: string;
+  initialEditId?: string | null;
+  onChanged?: (updated: FixedExpense[]) => void;
 }
 
-export default function FixedExpensesModal({ isOpen, onClose, token, folderId }: FixedExpensesModalProps) {
+export default function FixedExpensesModal({ isOpen, onClose, token, folderId, initialEditId, onChanged }: FixedExpensesModalProps) {
   const { userInfo } = useAuth();
   const [expenses, setExpenses] = useState<FixedExpense[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -45,6 +47,13 @@ export default function FixedExpensesModal({ isOpen, onClose, token, folderId }:
     try {
       const data = await getFixedExpenses(token, folderId);
       setExpenses(data);
+      if (initialEditId) {
+        const target = data.find(item => item.id === initialEditId);
+        if (target) {
+          setEditingId(target.id);
+          setEditForm(target);
+        }
+      }
     } catch (err) {
       setError('讀取固定支出失敗');
     } finally {
@@ -58,6 +67,7 @@ export default function FixedExpensesModal({ isOpen, onClose, token, folderId }:
     setError('');
     try {
       await saveFixedExpenses(token, folderId, updated);
+      onChanged?.(updated);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2000);
     } catch (err) {
@@ -268,7 +278,7 @@ export default function FixedExpensesModal({ isOpen, onClose, token, folderId }:
               
               if (isEditing) {
                 return (
-                  <div key={expense.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.75rem', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: '0.5rem' }}>
+                  <div key={expense.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '0.75rem', backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: '0.5rem' }}>
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                       <input type="text" className="input-field" placeholder="分類" value={editForm.category} onChange={e => setEditForm({...editForm, category: e.target.value})} style={{ flex: 1 }} />
                       <input type="number" className="input-field" placeholder="金額" value={editForm.amount} onChange={e => setEditForm({...editForm, amount: Number(e.target.value)})} style={{ flex: 1 }} />
@@ -289,7 +299,7 @@ export default function FixedExpensesModal({ isOpen, onClose, token, folderId }:
               return (
                 <div key={expense.id} style={{ 
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.75rem', 
-                  backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '0.5rem',
+                  backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: '0.5rem',
                   opacity: isStopped ? 0.5 : 1
                 }}>
                   <div>
