@@ -36,7 +36,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="便條紙"
-                    android:textColor="#3D2C1E"
+                    android:textColor="#FFF8E7"
                     android:textSize="17sp"
                     android:textStyle="bold" />
 
@@ -48,7 +48,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="JunHouse"
-                    android:textColor="#7A6A55"
+                    android:textColor="#D9E8D0"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -64,7 +64,7 @@
                 android:paddingRight="10dp"
                 android:text="↗ App"
                 android:textAllCaps="false"
-                android:textColor="#3D2C1E"
+                android:textColor="#FFF8E7"
                 android:textSize="11sp" />
 
             <ImageButton
@@ -99,7 +99,7 @@
                     android:paddingRight="10dp"
                     android:text="[ ] 待辦"
                     android:textAllCaps="false"
-                    android:textColor="#3D2C1E"
+                    android:textColor="#FFF8E7"
                     android:textSize="12sp" />
 
                 <Button
@@ -114,7 +114,7 @@
                     android:paddingRight="10dp"
                     android:text="✓ 切換勾選"
                     android:textAllCaps="false"
-                    android:textColor="#3D2C1E"
+                    android:textColor="#E8B86D"
                     android:textSize="12sp" />
 
                 <Button
@@ -128,7 +128,7 @@
                     android:paddingRight="10dp"
                     android:text="↻ 雲端最新"
                     android:textAllCaps="false"
-                    android:textColor="#3E6B48"
+                    android:textColor="#86DCA0"
                     android:textSize="12sp" />
             </LinearLayout>
         </HorizontalScrollView>
@@ -138,7 +138,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="#DFD0B5"
+            android:background="#345042"
             android:gravity="top|start"
             android:hint="輸入便條紙內容..."
             android:inputType="textMultiLine|textCapSentences"
@@ -148,8 +148,8 @@
             android:overScrollMode="always"
             android:padding="12dp"
             android:scrollbars="vertical"
-            android:textColor="#3D2C1E"
-            android:textColorHint="#7A6A55"
+            android:textColor="#FFF8E7"
+            android:textColorHint="#D9E8D0"
             android:textSize="14sp" />
 
         <TextView
@@ -157,7 +157,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="#7A6A55"
+            android:textColor="#D9E8D0"
             android:textSize="11sp" />
 
         <LinearLayout
@@ -172,26 +172,26 @@
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginEnd="8dp"
-                android:background="#BFA67D"
+                android:background="#263D31"
                 android:minWidth="76dp"
                 android:paddingLeft="14dp"
                 android:paddingRight="14dp"
                 android:text="取消"
                 android:textAllCaps="false"
-                android:textColor="#3D2C1E"
+                android:textColor="#FFF8E7"
                 android:textSize="14sp" />
 
             <Button
                 android:id="@+id/sn_btn_save"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:background="#D96C4F"
+                android:background="#E8B86D"
                 android:minWidth="112dp"
                 android:paddingLeft="16dp"
                 android:paddingRight="16dp"
                 android:text="儲存並同步"
                 android:textAllCaps="false"
-                android:textColor="#F2E6D0"
+                android:textColor="#1F3329"
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>

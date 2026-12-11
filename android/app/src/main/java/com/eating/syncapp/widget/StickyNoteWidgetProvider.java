@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.view.View;
 import android.widget.RemoteViews;
 import com.eating.syncapp.MainActivity;
 import com.eating.syncapp.R;
@@ -21,6 +22,27 @@ public class StickyNoteWidgetProvider extends AppWidgetProvider {
 
     public static final String EXTRA_OPEN_NOTE_ID = "syncapp_open_note_id";
     public static final String EXTRA_OPEN_FOLDER_ID = "syncapp_open_folder_id";
+    public static final String ACTION_TOGGLE_NEXT_TODO = "com.eating.syncapp.ACTION_STICKY_TOGGLE_NEXT_TODO";
+    public static final String EXTRA_NOTE_ID = "sticky_note_id";
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        super.onReceive(context, intent);
+        if (intent != null && ACTION_TOGGLE_NEXT_TODO.equals(intent.getAction())) {
+            String noteId = intent.getStringExtra(EXTRA_NOTE_ID);
+            if (noteId != null && !noteId.isEmpty()) {
+                JSONObject note = StickyNoteStore.getNote(context, noteId);
+                if (note != null) {
+                    String nextMd = StickyNoteStore.toggleNextUncheckedTodo(note.optString("content", ""));
+                    if (nextMd != null) {
+                        StickyNoteStore.saveLocalNoteEdit(context, noteId, nextMd);
+                        updateWidgetsForNote(context, noteId);
+                        StickyNoteDriveSync.uploadNoteAsync(context.getApplicationContext(), noteId, null);
+                    }
+                }
+            }
+        }
+    }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -117,6 +139,45 @@ public class StickyNoteWidgetProvider extends AppWidgetProvider {
         views.setTextViewText(R.id.widget_body, formattedBody);
         views.setTextViewText(R.id.widget_updated_at, modifiedLabel);
 
+        int[] todoCounts = StickyNoteStore.countTodos(rawContent);
+        int todoDone = todoCounts[0];
+        int todoTotal = todoCounts[1];
+        if (todoTotal > 0) {
+            views.setViewVisibility(R.id.widget_todo_progress, View.VISIBLE);
+            views.setTextViewText(R.id.widget_todo_progress, "待辦 " + todoDone + "/" + todoTotal);
+        } else {
+            views.setViewVisibility(R.id.widget_todo_progress, View.GONE);
+        }
+
+        if (todoTotal > 0 && todoDone < todoTotal) {
+            views.setViewVisibility(R.id.widget_btn_check_next, View.VISIBLE);
+            Intent toggleIntent = new Intent(context, StickyNoteWidgetProvider.class);
+            toggleIntent.setAction(ACTION_TOGGLE_NEXT_TODO);
+            toggleIntent.putExtra(EXTRA_NOTE_ID, noteId);
+            PendingIntent togglePending = PendingIntent.getBroadcast(
+                context,
+                appWidgetId * 10 + 3,
+                toggleIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            views.setOnClickPendingIntent(R.id.widget_btn_check_next, togglePending);
+        } else {
+            views.setViewVisibility(R.id.widget_btn_check_next, View.GONE);
+        }
+
+        // Default tap on folder badge opens app directly; body/root opens floating editor
+        Intent openAppIntent = new Intent(context, MainActivity.class);
+        openAppIntent.putExtra(EXTRA_OPEN_NOTE_ID, noteId);
+        openAppIntent.putExtra(EXTRA_OPEN_FOLDER_ID, folderId);
+        openAppIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openAppPending = PendingIntent.getActivity(
+            context,
+            appWidgetId * 10 + 4,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(R.id.widget_folder_badge, openAppPending);
+
         Intent editIntent = new Intent(context, StickyNoteEditActivity.class);
         editIntent.setAction("com.eating.syncapp.ACTION_EDIT_NOTE_" + appWidgetId);
         editIntent.putExtra(StickyNoteEditActivity.EXTRA_EDIT_NOTE_ID, noteId);
@@ -165,10 +226,15 @@ public class StickyNoteWidgetProvider extends AppWidgetProvider {
             titleColor = Color.parseColor("#F8FAFC");
             bodyColor = Color.parseColor("#E2E8F0");
             mutedColor = Color.parseColor("#94A3B8");
+        } else if ("yellow".equals(theme)) {
+            // Default theme: Forest Cream (#2F4A3C bg, #FFF8E7 ink, #D9E8D0 secondary)
+            titleColor = Color.parseColor("#FFF8E7");
+            bodyColor = Color.parseColor("#FFF8E7");
+            mutedColor = Color.parseColor("#D9E8D0");
         } else {
-            titleColor = Color.parseColor("#3D2C1E");
-            bodyColor = Color.parseColor("#3D2C1E");
-            mutedColor = Color.parseColor("#7A6A55");
+            titleColor = Color.parseColor("#0F172A");
+            bodyColor = Color.parseColor("#1E293B");
+            mutedColor = Color.parseColor("#475569");
         }
 
         views.setInt(R.id.widget_root, "setBackgroundResource", bgRes);

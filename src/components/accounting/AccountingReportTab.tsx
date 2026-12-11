@@ -29,7 +29,7 @@ interface AccountingReportTabProps {
 }
 
 const REPORT_COLORS = [
-  '#D96C4F', '#3E6B48', '#8C6A43', '#B8843B', '#5A7D7C', '#9E5A63', '#6E7F52', '#7A6A55',
+  '#E8B86D', '#86DCA0', '#F07167', '#9CC2A8', '#7EC8E3', '#F4A261', '#D9E8D0', '#C9ADA7',
 ];
 
 function classifyIncomeSource(r: AccountingRecord): string {
@@ -334,7 +334,7 @@ export default function AccountingReportTab({
         <div style={{ width: '100%', height: '310px', minHeight: 0 }}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={monthlySeries} margin={{ top: 10, right: 16, left: 4, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(61,44,30,0.14)" />
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(217,232,208,0.16)" />
               <XAxis dataKey="label" stroke="var(--text-secondary)" fontSize={12} />
               <YAxis stroke="var(--text-secondary)" fontSize={12} tickFormatter={v => `$${Math.round(Number(v) / 1000)}k`} />
               <Tooltip
@@ -346,10 +346,10 @@ export default function AccountingReportTab({
                 }}
               />
               <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Bar dataKey="generalExpense" name="一般支出" stackId="exp" fill="#D96C4F" radius={[0, 0, 0, 0]} />
-              <Bar dataKey="fixedExpense" name="固定支出" stackId="exp" fill="#8C6A43" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="positiveIncome" name="正收入" fill="#3E6B48" radius={[4, 4, 0, 0]} />
-              <Line type="monotone" dataKey="investmentNet" name="投資淨損益" stroke="#B8843B" strokeWidth={2.5} dot={{ r: 3.5 }} />
+              <Bar dataKey="generalExpense" name="一般支出" stackId="exp" fill="#F07167" radius={[0, 0, 0, 0]} />
+              <Bar dataKey="fixedExpense" name="固定支出" stackId="exp" fill="#9CC2A8" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="positiveIncome" name="正收入" fill="#86DCA0" radius={[4, 4, 0, 0]} />
+              <Line type="monotone" dataKey="investmentNet" name="投資淨損益" stroke="#E8B86D" strokeWidth={2.5} dot={{ r: 3.5 }} />
             </ComposedChart>
           </ResponsiveContainer>
         </div>

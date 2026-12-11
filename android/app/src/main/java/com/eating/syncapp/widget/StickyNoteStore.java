@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -382,5 +383,25 @@ public final class StickyNoteStore {
         text = text.replace("**", "").replace("__", "").replace("`", "");
         text = MULTI_BLANK_LINES.matcher(text).replaceAll("\n\n");
         return text.trim();
+    }
+
+    public static int[] countTodos(String md) {
+        if (md == null || md.isEmpty()) return new int[] {0, 0};
+        String normalized = md.replace("\r\n", "\n");
+        int unchecked = 0;
+        int checked = 0;
+        Matcher m1 = CHECKBOX_UNCHECKED.matcher(normalized);
+        while (m1.find()) unchecked++;
+        Matcher m2 = CHECKBOX_CHECKED.matcher(normalized);
+        while (m2.find()) checked++;
+        return new int[] {checked, checked + unchecked};
+    }
+
+    public static String toggleNextUncheckedTodo(String md) {
+        if (md == null || md.isEmpty()) return null;
+        Pattern p = Pattern.compile("(?m)^(\\s*(?:>\\s*)*(?:[*+-]|\\d+\\.)\\s+)\\[ \\]");
+        Matcher m = p.matcher(md);
+        if (!m.find()) return null;
+        return m.replaceFirst("$1[x]");
     }
 }

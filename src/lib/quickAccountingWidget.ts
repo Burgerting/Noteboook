@@ -11,6 +11,15 @@ export interface QuickAccountingNativeState {
   hasToken: boolean;
 }
 
+export interface AccountingSummaryPayload {
+  summaryMonth: string;
+  monthGeneralExpense: number;
+  monthFixedExpense: number;
+  todayExpense: number;
+  monthIncome: number;
+  monthBalance: number;
+}
+
 interface QuickAccountingWidgetPluginInterface {
   syncAuthToken(options: { accessToken: string; expiresAt: number }): Promise<void>;
   syncQuickAccountingState(options: {
@@ -21,7 +30,8 @@ interface QuickAccountingWidgetPluginInterface {
     accessToken?: string;
     expiresAt?: number;
     clearPending?: boolean;
-  }): Promise<void>;
+  } & Partial<AccountingSummaryPayload>): Promise<void>;
+  syncAccountingSummary(options: AccountingSummaryPayload): Promise<void>;
   getQuickAccountingState(): Promise<QuickAccountingNativeState>;
   requestPinQuickWidget(): Promise<{ supported: boolean; requested: boolean }>;
 }
@@ -49,12 +59,21 @@ export async function syncQuickAccountingToWidget(options: {
   accessToken?: string;
   expiresAt?: number;
   clearPending?: boolean;
-}): Promise<void> {
+} & Partial<AccountingSummaryPayload>): Promise<void> {
   if (!isAndroidNativeApp()) return;
   try {
     await QuickAccountingWidget.syncQuickAccountingState(options);
   } catch (err) {
     console.warn('syncQuickAccountingToWidget failed:', err);
+  }
+}
+
+export async function syncAccountingSummaryToWidget(payload: AccountingSummaryPayload): Promise<void> {
+  if (!isAndroidNativeApp()) return;
+  try {
+    await QuickAccountingWidget.syncAccountingSummary(payload);
+  } catch (err) {
+    console.warn('syncAccountingSummaryToWidget failed:', err);
   }
 }
 

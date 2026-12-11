@@ -61,6 +61,7 @@
             android:label="@string/widget_sticky_note_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.eating.syncapp.ACTION_STICKY_TOGGLE_NEXT_TODO" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

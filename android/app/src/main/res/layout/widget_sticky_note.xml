@@ -21,9 +21,25 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="JunHouse 便利貼"
-            android:textColor="#3D2C1E"
+            android:textColor="#FFF8E7"
             android:textSize="14sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_btn_check_next"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/chip_bg"
+            android:paddingLeft="7dp"
+            android:paddingTop="2dp"
+            android:paddingRight="7dp"
+            android:paddingBottom="2dp"
+            android:text="✓ 完成下項"
+            android:textColor="#E8B86D"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <ImageButton
             android:id="@+id/widget_btn_config"
@@ -55,8 +71,24 @@
             android:paddingRight="6dp"
             android:paddingBottom="1dp"
             android:text="筆記"
-            android:textColor="#7A6A55"
+            android:textColor="#D9E8D0"
             android:textSize="10sp" />
+
+        <TextView
+            android:id="@+id/widget_todo_progress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_badge_bg"
+            android:paddingLeft="6dp"
+            android:paddingTop="1dp"
+            android:paddingRight="6dp"
+            android:paddingBottom="1dp"
+            android:text="待辦 0/0"
+            android:textColor="#E8B86D"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/widget_updated_at"
@@ -67,7 +99,7 @@
             android:gravity="end"
             android:maxLines="1"
             android:text=""
-            android:textColor="#7A6A55"
+            android:textColor="#D9E8D0"
             android:textSize="10sp" />
     </LinearLayout>
 
@@ -79,8 +111,8 @@
         android:layout_weight="1"
         android:ellipsize="end"
         android:lineSpacingExtra="2dp"
-        android:maxLines="14"
+        android:maxLines="13"
         android:text="點擊選擇要綁定的便條紙"
-        android:textColor="#3D2C1E"
+        android:textColor="#FFF8E7"
         android:textSize="12sp" />
 </LinearLayout>

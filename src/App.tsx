@@ -34,11 +34,11 @@ function MainApp() {
   const activeApp = location.pathname.startsWith('/accounting') ? 'accounting' : location.pathname.startsWith('/travel') ? 'travel' : location.pathname.startsWith('/food') ? 'food' : 'notes';
   const [isInitializing, setIsInitializing] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [theme, setTheme] = useState<'kraft' | 'dark'>(() => {
+  const [theme, setTheme] = useState<'forest' | 'dark'>(() => {
     try {
-      return localStorage.getItem('junhouse_theme') === 'dark' ? 'dark' : 'kraft';
+      return localStorage.getItem('junhouse_theme') === 'dark' ? 'dark' : 'forest';
     } catch {
-      return 'kraft';
+      return 'forest';
     }
   });
 
@@ -51,11 +51,11 @@ function MainApp() {
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0f172a' : '#D9C7A8');
+      meta.setAttribute('content', theme === 'dark' ? '#0f172a' : '#2F4A3C');
     }
   }, [theme]);
 
-  const toggleTheme = () => setTheme(prev => (prev === 'kraft' ? 'dark' : 'kraft'));
+  const toggleTheme = () => setTheme(prev => (prev === 'forest' ? 'dark' : 'forest'));
   
   const closeSidebar = () => setIsSidebarOpen(false);
   
@@ -153,7 +153,7 @@ function MainApp() {
             JunHouse
           </h1>
           <span style={{ fontSize: '0.7rem', padding: '2px 7px', borderRadius: '999px', background: 'var(--accent-gold-soft)', color: 'var(--text-primary)', fontWeight: 600 }}>
-            {theme === 'kraft' ? '牛皮紙復古' : '深色模式'}
+            {theme === 'forest' ? '墨綠奶油' : '深色模式'}
           </span>
         </div>
 
@@ -248,11 +248,11 @@ function MainApp() {
                 type="button"
                 className="btn btn-ghost"
                 onClick={toggleTheme}
-                aria-label={theme === 'kraft' ? '切換為深色模式' : '切換為牛皮紙復古模式'}
-                title={theme === 'kraft' ? '切換為深色模式' : '切換為牛皮紙復古模式'}
+                aria-label={theme === 'forest' ? '切換為深色模式' : '切換為墨綠奶油模式'}
+                title={theme === 'forest' ? '切換為深色模式' : '切換為墨綠奶油模式'}
                 style={{ padding: '0.35rem 0.45rem' }}
               >
-                {theme === 'kraft' ? <Moon size={16} /> : <Sun size={16} />}
+                {theme === 'forest' ? <Moon size={16} /> : <Sun size={16} />}
               </button>
               <button className="btn btn-ghost top-navbar-logout-mobile" onClick={logout}>
                 <LogOut size={16} /> 登出
@@ -290,12 +290,12 @@ function MainApp() {
               type="button"
               className="btn btn-ghost"
               onClick={toggleTheme}
-              aria-label={theme === 'kraft' ? '切換為深色模式' : '切換為牛皮紙復古模式'}
-              title={theme === 'kraft' ? '切換為深色模式' : '切換為牛皮紙復古模式'}
+              aria-label={theme === 'forest' ? '切換為深色模式' : '切換為墨綠奶油模式'}
+              title={theme === 'forest' ? '切換為深色模式' : '切換為墨綠奶油模式'}
               style={{ padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}
             >
-              {theme === 'kraft' ? <Moon size={15} /> : <Sun size={15} />}
-              <span>{theme === 'kraft' ? '深色' : '牛皮紙'}</span>
+              {theme === 'forest' ? <Moon size={15} /> : <Sun size={15} />}
+              <span>{theme === 'forest' ? '深色' : '墨綠奶油'}</span>
             </button>
             <button className="btn btn-ghost" style={{ padding: '0.5rem 0.85rem', fontSize: '0.85rem' }} onClick={logout}>
               <LogOut size={16} /> 登出

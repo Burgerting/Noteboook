@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
 import { getNoteContent, syncNote } from '../../lib/notesSync';
-import type { NoteItem } from '../../lib/notesSync';
-import { createFile } from '../../lib/drive';
-import { Save, Loader2, Image as ImageIcon, CheckCircle, List, ListOrdered, CheckSquare, Edit3, Eye, Pin } from 'lucide-react';
+import type { NoteItem, NoteMetaEntry } from '../../lib/notesSync';
+import { createFile, readFileAsObjectUrl } from '../../lib/drive';
+import { Save, Loader2, Image as ImageIcon, CheckCircle, List, ListOrdered, CheckSquare, Edit3, Eye, Pin, Bold, Italic, Heading2, Link as LinkIcon, Table, Code2, Download, Printer, Share2, Tag, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { updateWidgetNoteContent } from '../../lib/stickyWidget';
@@ -11,6 +11,8 @@ import { updateWidgetNoteContent } from '../../lib/stickyWidget';
 interface NoteEditorProps {
   note: NoteItem;
   folderName?: string;
+  noteMeta?: NoteMetaEntry;
+  onUpdateMeta?: (patch: Partial<NoteMetaEntry>) => void;
   onPinToWidget?: (content: string) => void;
   onNoteContentChange?: (noteId: string, content: string, modifiedTime?: string) => void;
 }
@@ -117,7 +119,73 @@ const ResizableImage = ({
   );
 };
 
-export default function NoteEditor({ note, folderName = '', onPinToWidget, onNoteContentChange }: NoteEditorProps) {
+const DriveAuthImage = ({
+  src,
+  alt,
+  token,
+  originalUrl,
+  updateImageWidth,
+}: {
+  src: string;
+  alt?: string;
+  token: string | null;
+  originalUrl: string;
+  updateImageWidth: (oldUrl: string, newUrl: string) => void;
+}) => {
+  const driveIdMatch = src.match(/id=([a-zA-Z0-9_-]+)/);
+  const driveFileId = src.includes('drive.google.com') || src.includes('mock-file-') ? driveIdMatch?.[1] : undefined;
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() => (driveFileId ? '' : src));
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    if (!driveFileId || !token) {
+      setResolvedSrc(src);
+      return;
+    }
+    let active = true;
+    let createdBlobUrl = '';
+    setLoadFailed(false);
+    readFileAsObjectUrl(token, driveFileId)
+      .then((objUrl) => {
+        if (!active) {
+          if (objUrl.startsWith('blob:')) URL.revokeObjectURL(objUrl);
+          return;
+        }
+        if (objUrl.startsWith('blob:')) createdBlobUrl = objUrl;
+        setResolvedSrc(objUrl || src);
+      })
+      .catch(() => {
+        if (active) setLoadFailed(true);
+      });
+    return () => {
+      active = false;
+      if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
+    };
+  }, [driveFileId, src, token]);
+
+  if (loadFailed) {
+    return (
+      <div style={{ padding: '0.6rem 0.85rem', borderRadius: '0.45rem', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--danger)', fontSize: '0.82rem', display: 'inline-block', margin: '0.4rem 0' }}>
+        圖片無法載入：{alt || driveFileId}
+      </div>
+    );
+  }
+  if (!resolvedSrc) {
+    return (
+      <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>載入圖片中...</span>
+    );
+  }
+  return (
+    <ResizableImage
+      src={resolvedSrc}
+      alt={alt}
+      originalUrl={originalUrl}
+      updateImageWidth={updateImageWidth}
+    />
+  );
+};
+
+export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMeta, onPinToWidget, onNoteContentChange }: NoteEditorProps) {
   const { token, activeFolderId: folderId } = useAuth();
   
   const [content, setContent] = useState('');
@@ -125,6 +193,8 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget, onNot
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState('');
+  const [newTagText, setNewTagText] = useState('');
   const [lastSavedAt, setLastSavedAt] = useState<string>(() =>
     note.modifiedTime ? new Date(note.modifiedTime).toLocaleTimeString('zh-TW', { hour12: false }) : ''
   );
@@ -262,6 +332,87 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget, onNot
     }, 50);
   };
 
+  const wrapSelection = (beforeToken: string, afterToken: string, placeholder: string) => {
+    setMode('edit');
+    setTimeout(() => {
+      const textarea = textareaRef.current;
+      if (!textarea) {
+        setContent(content + beforeToken + placeholder + afterToken);
+        return;
+      }
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      const selected = content.substring(start, end) || placeholder;
+      const next = content.substring(0, start) + beforeToken + selected + afterToken + content.substring(end);
+      setContent(next);
+      setTimeout(() => {
+        textarea.focus();
+        textarea.setSelectionRange(start + beforeToken.length, start + beforeToken.length + selected.length);
+      }, 0);
+    }, 50);
+  };
+
+  const handleExportMarkdown = () => {
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${note.name || 'note'}.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handlePrintNote = () => {
+    const escapedTitle = (note.name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const escapedBody = (content || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (!doc || !iframe.contentWindow) {
+      document.body.removeChild(iframe);
+      return;
+    }
+    doc.open();
+    doc.write(`<!doctype html><html><head><meta charset="utf-8" /><title>${escapedTitle}</title><style>body{font-family:"Microsoft JhengHei",sans-serif;padding:28px;color:#1f3329;line-height:1.65;}h1{border-bottom:2px solid #2F4A3C;padding-bottom:8px;}pre{white-space:pre-wrap;font-family:inherit;font-size:14px;}</style></head><body><h1>${escapedTitle}</h1><pre>${escapedBody}</pre></body></html>`);
+    doc.close();
+    iframe.contentWindow.focus();
+    window.setTimeout(() => {
+      iframe.contentWindow?.print();
+      window.setTimeout(() => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      }, 1500);
+    }, 200);
+  };
+
+  const handleShareNote = async () => {
+    const shareText = `【${note.name}】\n\n${content}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: note.name, text: shareText });
+        return;
+      }
+      await navigator.clipboard.writeText(shareText);
+      setShareFeedback('已複製 ✓');
+      window.setTimeout(() => setShareFeedback(''), 2500);
+    } catch {
+      try {
+        await navigator.clipboard.writeText(shareText);
+        setShareFeedback('已複製 ✓');
+        window.setTimeout(() => setShareFeedback(''), 2500);
+      } catch {
+        alert('此瀏覽器不支援直接分享或剪貼簿寫入');
+      }
+    }
+  };
+
   const previewRef = useRef<HTMLDivElement>(null);
 
   const toggleCheckboxByIndex = (targetIndex: number) => {
@@ -365,21 +516,49 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget, onNot
           </div>
 
           {/* Formatting Toolbar */}
-          <div style={{ display: 'flex', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.2rem', marginRight: '0.25rem' }}>
-            <button className="btn btn-ghost" style={{ padding: '0.4rem' }} onClick={() => insertText('- ')} title="圓點列表">
-              <List size={16} />
+          <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '0.2rem', marginRight: '0.25rem', gap: '0.1rem' }}>
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => wrapSelection('**', '**', '粗體文字')} title="粗體">
+              <Bold size={15} />
             </button>
-            <button className="btn btn-ghost" style={{ padding: '0.4rem' }} onClick={() => insertText('1. ')} title="數字列表">
-              <ListOrdered size={16} />
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => wrapSelection('*', '*', '斜體文字')} title="斜體">
+              <Italic size={15} />
             </button>
-            <button className="btn btn-ghost" style={{ padding: '0.4rem' }} onClick={() => insertText('- [ ] ')} title="待辦事項">
-              <CheckSquare size={16} />
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => insertText('## ')} title="標題">
+              <Heading2 size={15} />
+            </button>
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => insertText('- ')} title="圓點列表">
+              <List size={15} />
+            </button>
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => insertText('1. ')} title="數字列表">
+              <ListOrdered size={15} />
+            </button>
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => insertText('- [ ] ')} title="待辦事項">
+              <CheckSquare size={15} />
+            </button>
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => wrapSelection('[', '](https://)', '連結文字')} title="插入連結">
+              <LinkIcon size={15} />
+            </button>
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => insertText('| 欄位1 | 欄位2 |\n| --- | --- |\n| 內容1 | 內容2 |\n')} title="插入表格">
+              <Table size={15} />
+            </button>
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => wrapSelection('```\n', '\n```', '程式碼')} title="程式碼區塊">
+              <Code2 size={15} />
+            </button>
+            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => fileInputRef.current?.click()} disabled={isSaving} title="上傳圖片">
+              <ImageIcon size={15} />
             </button>
           </div>
 
           <input type="file" accept="image/*" ref={fileInputRef} style={{ display: 'none' }} onChange={handleImageUpload} />
-          <button className="btn btn-ghost" onClick={() => fileInputRef.current?.click()} disabled={isSaving} title="上傳圖片" style={{ padding: '0.5rem' }}>
-            <ImageIcon size={18} />
+
+          <button type="button" className="btn btn-ghost" onClick={handleExportMarkdown} title="下載 Markdown 檔案" style={{ padding: '0.38rem' }}>
+            <Download size={15} />
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={handlePrintNote} title="列印 / 另存 PDF" style={{ padding: '0.38rem' }}>
+            <Printer size={15} />
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={handleShareNote} title="單則分享 / 複製全文" style={{ padding: '0.38rem 0.5rem', fontSize: '0.76rem' }}>
+            <Share2 size={15} /> {shareFeedback || '分享'}
           </button>
 
           {onPinToWidget && (
@@ -388,9 +567,9 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget, onNot
               className="btn btn-ghost"
               onClick={() => onPinToWidget(content)}
               title="釘選到手機桌面便利貼"
-              style={{ padding: '0.45rem 0.6rem', fontSize: '0.82rem' }}
+              style={{ padding: '0.4rem 0.55rem', fontSize: '0.8rem' }}
             >
-              <Pin size={16} color="var(--accent-primary)" /> 釘選桌面
+              <Pin size={15} color="var(--accent-primary)" /> 釘選桌面
             </button>
           )}
           
@@ -400,6 +579,85 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget, onNot
           </button>
         </div>
       </div>
+
+      {/* Metadata Strip: Category / Tags / Due Date */}
+      {onUpdateMeta && (
+        <div style={{ padding: '0.5rem 1rem', borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-subtle)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', fontSize: '0.78rem' }}>
+          <select
+            className="input-field"
+            aria-label="筆記分類"
+            value={noteMeta?.category || ''}
+            onChange={e => onUpdateMeta({ category: e.target.value || undefined })}
+            style={{ width: 'auto', padding: '0.22rem 0.45rem', fontSize: '0.76rem' }}
+          >
+            <option value="">分類（未指定）</option>
+            <option value="生活">生活</option>
+            <option value="工作">工作</option>
+            <option value="旅遊">旅遊</option>
+            <option value="購物清單">購物清單</option>
+            <option value="家庭">家庭</option>
+          </select>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
+            <Tag size={13} color="var(--text-secondary)" />
+            {(noteMeta?.tags || []).map(tag => (
+              <span key={tag} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', padding: '0.1rem 0.45rem', borderRadius: '999px', backgroundColor: 'var(--accent-soft)', color: 'var(--accent-primary)' }}>
+                #{tag}
+                <button
+                  type="button"
+                  onClick={() => onUpdateMeta({ tags: (noteMeta?.tags || []).filter(t => t !== tag) })}
+                  style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+                  aria-label={`移除標籤 ${tag}`}
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
+            <input
+              type="text"
+              className="input-field"
+              placeholder="＋標籤後按 Enter"
+              value={newTagText}
+              onChange={e => setNewTagText(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && newTagText.trim()) {
+                  e.preventDefault();
+                  const tag = newTagText.trim().replace(/^#/, '');
+                  const cur = noteMeta?.tags || [];
+                  if (tag && !cur.includes(tag)) {
+                    onUpdateMeta({ tags: [...cur, tag] });
+                  }
+                  setNewTagText('');
+                }
+              }}
+              style={{ width: '112px', padding: '0.2rem 0.45rem', fontSize: '0.75rem' }}
+            />
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', marginLeft: 'auto' }}>
+            <span style={{ color: 'var(--text-secondary)' }}>到期提醒：</span>
+            <input
+              type="date"
+              className="input-field"
+              aria-label="待辦到期日"
+              value={noteMeta?.dueDate || ''}
+              onChange={e => onUpdateMeta({ dueDate: e.target.value || undefined })}
+              style={{ width: 'auto', padding: '0.2rem 0.4rem', fontSize: '0.75rem' }}
+            />
+            {noteMeta?.dueDate && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => onUpdateMeta({ dueDate: undefined })}
+                style={{ padding: '0.15rem', color: 'var(--text-secondary)' }}
+                aria-label="清除到期日"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       
       {/* Editor / Preview Area */}
       <div style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
@@ -432,29 +690,13 @@ export default function NoteEditor({ note, folderName = '', onPinToWidget, onNot
                 img: ({ src, alt }) => {
                   const originalUrl = src || '';
                   const cleanSrc = originalUrl.split('#')[0];
-                  let finalSrc = cleanSrc;
-
-                  if (cleanSrc.includes('id=mock-file-')) {
-                    const match = cleanSrc.match(/id=(mock-file-\d+)/);
-                    if (match) {
-                      try {
-                        const files = JSON.parse(localStorage.getItem('mock_drive_files') || '[]');
-                        const file = files.find((f: any) => f.id === match[1]);
-                        if (file && file.content.startsWith('data:image')) {
-                          finalSrc = file.content;
-                        }
-                      } catch (e) {
-                        console.error('Failed to load mock image', e);
-                      }
-                    }
-                  }
-
                   return (
-                    <ResizableImage 
-                      src={finalSrc} 
-                      alt={alt} 
-                      originalUrl={originalUrl} 
-                      updateImageWidth={updateImageWidth} 
+                    <DriveAuthImage
+                      src={cleanSrc}
+                      alt={alt}
+                      token={token}
+                      originalUrl={originalUrl}
+                      updateImageWidth={updateImageWidth}
                     />
                   );
                 },

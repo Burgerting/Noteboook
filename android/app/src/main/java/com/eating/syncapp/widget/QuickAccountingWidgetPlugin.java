@@ -47,6 +47,33 @@ public class QuickAccountingWidgetPlugin extends Plugin {
             NativeOAuthTokenManager.saveTokens(ctx, accessToken, expiresAt, null, null);
         }
         QuickAccountingStore.saveFromApp(ctx, folderId, folderName, fileId, content, accessToken, expiresAt, clearPending);
+        if (call.hasOption("summaryMonth")) {
+            QuickAccountingStore.saveSummary(
+                ctx,
+                call.getString("summaryMonth", ""),
+                call.getLong("monthGeneralExpense", 0L),
+                call.getLong("monthFixedExpense", 0L),
+                call.getLong("todayExpense", 0L),
+                call.getLong("monthIncome", 0L),
+                call.getLong("monthBalance", 0L)
+            );
+        }
+        QuickAccountingWidgetProvider.updateAllWidgets(ctx);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void syncAccountingSummary(PluginCall call) {
+        Context ctx = getContext();
+        QuickAccountingStore.saveSummary(
+            ctx,
+            call.getString("summaryMonth", ""),
+            call.getLong("monthGeneralExpense", 0L),
+            call.getLong("monthFixedExpense", 0L),
+            call.getLong("todayExpense", 0L),
+            call.getLong("monthIncome", 0L),
+            call.getLong("monthBalance", 0L)
+        );
         QuickAccountingWidgetProvider.updateAllWidgets(ctx);
         call.resolve();
     }

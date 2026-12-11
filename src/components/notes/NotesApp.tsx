@@ -1,10 +1,17 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { getNotesList, getNoteContent, createNote, deleteNote } from '../../lib/notesSync';
-import type { NoteItem } from '../../lib/notesSync';
+import {
+  getNotesList,
+  getNoteContent,
+  createNote,
+  deleteNote,
+  getNotesWorkspaceMeta,
+  saveNotesWorkspaceMeta,
+} from '../../lib/notesSync';
+import type { NoteItem, NoteMetaEntry, NotesWorkspaceMeta, TrashedNoteEntry } from '../../lib/notesSync';
 import { updateFile } from '../../lib/drive';
 import NoteEditor from './NoteEditor';
-import { Plus, Trash2, FileText, Loader2, ChevronDown, ChevronRight, Pin, Search, ArrowUpDown, Bookmark, RotateCcw } from 'lucide-react';
+import { Plus, Trash2, FileText, Loader2, ChevronDown, ChevronRight, Pin, Search, ArrowUpDown, Bookmark, RotateCcw, Archive, ArchiveRestore, CalendarClock } from 'lucide-react';
 import {
   isAndroidNativeWidgetAvailable,
   syncNotesCatalogToWidget,
@@ -65,8 +72,14 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'updated' | 'title'>('updated');
+  const [sidebarView, setSidebarView] = useState<'active' | 'archived' | 'trash'>('active');
+  const [activeTagFilter, setActiveTagFilter] = useState<string>('');
+  const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>('');
+  const [workspaceMeta, setWorkspaceMeta] = useState<NotesWorkspaceMeta>({ notes: {}, trash: [] });
+  const workspaceMetaRef = useRef<NotesWorkspaceMeta>(workspaceMeta);
+  workspaceMetaRef.current = workspaceMeta;
   const [notePreviews, setNotePreviews] = useState<Record<string, NotePreviewMeta>>({});
-  const [undoDeletedNote, setUndoDeletedNote] = useState<{ title: string; content: string } | null>(null);
+  const [undoDeletedNote, setUndoDeletedNote] = useState<{ title: string; content: string; meta?: NoteMetaEntry; trashId?: string } | null>(null);
   const undoTimerRef = useRef<number | null>(null);
   const showAndroidPin = isAndroidNativeWidgetAvailable();
   const pendingFlushLockRef = useRef(false);
@@ -118,7 +131,33 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
     setActiveNote(null);
     try {
       await flushPendingWidgetNotes();
-      const list = await getNotesList(token, activeFolderId);
+      const [list, loadedMeta] = await Promise.all([
+        getNotesList(token, activeFolderId),
+        getNotesWorkspaceMeta(token, activeFolderId),
+      ]);
+
+      // Hydrate legacy localStorage pins if present
+      let legacyPins: string[] = [];
+      try {
+        const saved = localStorage.getItem(`junhouse_pinned_notes_${activeFolderId}`);
+        if (saved) legacyPins = JSON.parse(saved);
+      } catch {
+        legacyPins = [];
+      }
+      const mergedMeta: NotesWorkspaceMeta = {
+        notes: { ...loadedMeta.notes },
+        trash: [...loadedMeta.trash],
+      };
+      for (const pid of legacyPins) {
+        if (!mergedMeta.notes[pid]) mergedMeta.notes[pid] = { pinned: true };
+        else if (mergedMeta.notes[pid].pinned === undefined) mergedMeta.notes[pid].pinned = true;
+      }
+      setWorkspaceMeta(mergedMeta);
+      setListPinnedIds(new Set(
+        Object.entries(mergedMeta.notes)
+          .filter(([, m]) => m.pinned)
+          .map(([id]) => id)
+      ));
       setNotes(list);
 
       await syncNotesCatalogToWidget(
@@ -140,7 +179,8 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
           onInitialNoteConsumed?.();
         }
       } else if (list.length > 0) {
-        setActiveNote(prev => (prev && list.some(n => n.id === prev.id) ? prev : list[0]));
+        const firstVisible = list.find(n => !mergedMeta.notes[n.id]?.archived) || list[0];
+        setActiveNote(prev => (prev && list.some(n => n.id === prev.id) ? prev : firstVisible));
       }
 
       // Fetch note snippets/wordCount/todo progress in background (limit to first 30 notes)
@@ -190,8 +230,33 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   };
 
   useEffect(() => {
+    setSidebarView('active');
+    setActiveTagFilter('');
+    setActiveCategoryFilter('');
     loadNotes();
   }, [token, activeFolderId]);
+
+  const persistWorkspaceMeta = useCallback(async (nextMeta: NotesWorkspaceMeta) => {
+    setWorkspaceMeta(nextMeta);
+    if (token && activeFolderId) {
+      try {
+        await saveNotesWorkspaceMeta(token, activeFolderId, nextMeta);
+      } catch (err) {
+        console.warn('saveNotesWorkspaceMeta failed:', err);
+      }
+    }
+  }, [token, activeFolderId]);
+
+  const updateSingleNoteMeta = useCallback(async (noteId: string, patch: Partial<NoteMetaEntry>) => {
+    const cur = workspaceMetaRef.current;
+    const prevEntry = cur.notes[noteId] || {};
+    const mergedEntry: NoteMetaEntry = { ...prevEntry, ...patch };
+    const nextMeta: NotesWorkspaceMeta = {
+      ...cur,
+      notes: { ...cur.notes, [noteId]: mergedEntry },
+    };
+    await persistWorkspaceMeta(nextMeta);
+  }, [persistWorkspaceMeta]);
 
   useEffect(() => {
     if (!showAndroidPin) return;
@@ -268,8 +333,8 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
 
   const handleDelete = async (e: React.MouseEvent, note: NoteItem) => {
     e.stopPropagation();
-    if (!confirm(`確定要刪除「${note.name}」嗎？（刪除後 8 秒內可復原）`)) return;
-    if (!token) return;
+    if (!confirm(`確定要將「${note.name}」移至回收桶嗎？`)) return;
+    if (!token || !activeFolderId) return;
     const cachedRaw = notePreviews[note.id]?.rawContent;
     
     try {
@@ -280,13 +345,64 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
         setActiveNote(null);
       }
       await removeNoteFromWidget(note.id);
-      setUndoDeletedNote({ title: note.name, content: backupContent });
+
+      const cur = workspaceMetaRef.current;
+      const oldNoteMeta = cur.notes[note.id];
+      const nextNotesMeta = { ...cur.notes };
+      delete nextNotesMeta[note.id];
+      const trashId = `trash-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const trashedItem: TrashedNoteEntry = {
+        id: trashId,
+        title: note.name,
+        content: backupContent,
+        deletedAt: new Date().toISOString(),
+        meta: oldNoteMeta,
+      };
+      await persistWorkspaceMeta({
+        notes: nextNotesMeta,
+        trash: [trashedItem, ...cur.trash].slice(0, 50),
+      });
+
+      setUndoDeletedNote({ title: note.name, content: backupContent, meta: oldNoteMeta, trashId });
       if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
       undoTimerRef.current = window.setTimeout(() => setUndoDeletedNote(null), 8000);
     } catch (err) {
       console.error(err);
       alert('刪除失敗');
     }
+  };
+
+  const handleRestoreFromTrash = async (item: TrashedNoteEntry) => {
+    if (!token || !activeFolderId) return;
+    try {
+      const restored = await createNote(token, activeFolderId, item.title, item.content);
+      setNotes(prev => [restored, ...prev]);
+      setNotePreviews(prev => ({ ...prev, [restored.id]: summarizeNoteContent(item.content) }));
+      const cur = workspaceMetaRef.current;
+      const nextNotesMeta = { ...cur.notes };
+      if (item.meta) nextNotesMeta[restored.id] = item.meta;
+      const nextTrash = cur.trash.filter(t => t.id !== item.id);
+      await persistWorkspaceMeta({ notes: nextNotesMeta, trash: nextTrash });
+      setSidebarView('active');
+      setActiveNote(restored);
+    } catch (err) {
+      console.error('Restore from trash failed:', err);
+      alert('還原筆記失敗');
+    }
+  };
+
+  const handlePermanentDeleteTrash = async (trashId: string) => {
+    const cur = workspaceMetaRef.current;
+    await persistWorkspaceMeta({
+      ...cur,
+      trash: cur.trash.filter(t => t.id !== trashId),
+    });
+  };
+
+  const handleEmptyTrash = async () => {
+    if (!confirm('確定要永久清空回收桶嗎？此動作無法復原。')) return;
+    const cur = workspaceMetaRef.current;
+    await persistWorkspaceMeta({ ...cur, trash: [] });
   };
 
   const handleUndoDeleteNote = async () => {
@@ -298,6 +414,11 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
       const restored = await createNote(token, activeFolderId, target.title, target.content);
       setNotes(prev => [restored, ...prev]);
       setNotePreviews(prev => ({ ...prev, [restored.id]: summarizeNoteContent(target.content) }));
+      const cur = workspaceMetaRef.current;
+      const nextNotesMeta = { ...cur.notes };
+      if (target.meta) nextNotesMeta[restored.id] = target.meta;
+      const nextTrash = target.trashId ? cur.trash.filter(t => t.id !== target.trashId) : cur.trash;
+      await persistWorkspaceMeta({ notes: nextNotesMeta, trash: nextTrash });
       setActiveNote(restored);
     } catch (err) {
       console.error('Undo delete failed:', err);
@@ -307,10 +428,12 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
 
   const toggleListPin = (e: React.MouseEvent, noteId: string) => {
     e.stopPropagation();
+    const currentlyPinned = listPinnedIds.has(noteId);
+    const nextPinned = !currentlyPinned;
     setListPinnedIds(prev => {
       const next = new Set(prev);
-      if (next.has(noteId)) next.delete(noteId);
-      else next.add(noteId);
+      if (nextPinned) next.add(noteId);
+      else next.delete(noteId);
       try {
         if (activeFolderId) {
           localStorage.setItem(`junhouse_pinned_notes_${activeFolderId}`, JSON.stringify(Array.from(next)));
@@ -320,6 +443,16 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
       }
       return next;
     });
+    void updateSingleNoteMeta(noteId, { pinned: nextPinned });
+  };
+
+  const toggleArchiveNote = async (e: React.MouseEvent, noteId: string) => {
+    e.stopPropagation();
+    const isArchived = Boolean(workspaceMetaRef.current.notes[noteId]?.archived);
+    await updateSingleNoteMeta(noteId, { archived: !isArchived });
+    if (!isArchived && activeNote?.id === noteId) {
+      setActiveNote(null);
+    }
   };
 
   const handleNoteContentUpdated = useCallback((noteId: string, content: string, modifiedTime?: string) => {
@@ -329,12 +462,37 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
     }
   }, []);
 
+  const allCategories = Array.from(
+    new Set(
+      Object.values(workspaceMeta.notes)
+        .map(m => (m.category || '').trim())
+        .filter(Boolean)
+    )
+  );
+  const allTags = Array.from(
+    new Set(
+      Object.values(workspaceMeta.notes)
+        .flatMap(m => m.tags || [])
+        .map(t => t.trim())
+        .filter(Boolean)
+    )
+  );
+  const todayIso = new Date().toISOString().split('T')[0];
+
   const visibleNotes = [...notes]
     .filter(n => {
+      const m = workspaceMeta.notes[n.id];
+      const isArchived = Boolean(m?.archived);
+      if (sidebarView === 'archived' && !isArchived) return false;
+      if (sidebarView === 'active' && isArchived) return false;
+      if (activeCategoryFilter && (m?.category || '') !== activeCategoryFilter) return false;
+      if (activeTagFilter && !(m?.tags || []).includes(activeTagFilter)) return false;
       if (!searchQuery.trim()) return true;
       const q = searchQuery.trim().toLowerCase();
       const snippet = notePreviews[n.id]?.rawContent || '';
-      return n.name.toLowerCase().includes(q) || snippet.toLowerCase().includes(q);
+      const tagText = (m?.tags || []).join(' ').toLowerCase();
+      const catText = (m?.category || '').toLowerCase();
+      return n.name.toLowerCase().includes(q) || snippet.toLowerCase().includes(q) || tagText.includes(q) || catText.includes(q);
     })
     .sort((a, b) => {
       const aPin = listPinnedIds.has(a.id) ? 1 : 0;
@@ -366,40 +524,167 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
         
         {isListExpanded && (
           <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-          <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
-              <Search size={14} color="var(--text-secondary)" style={{ position: 'absolute', left: '0.55rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-              <input
-                type="text"
-                className="input-field"
-                placeholder="搜尋標題或內容..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                style={{ padding: '0.4rem 0.55rem 0.4rem 1.85rem', fontSize: '0.82rem' }}
-              />
-            </div>
+          {/* View Tabs: Active / Archived / Trash */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.25rem', background: 'var(--bg-subtle)', padding: '0.2rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
             <button
               type="button"
-              className="btn btn-ghost"
-              onClick={() => setSortBy(prev => (prev === 'updated' ? 'title' : 'updated'))}
-              title={sortBy === 'updated' ? '目前依更新時間排序（點擊改為依標題）' : '目前依標題排序（點擊改為依更新時間）'}
-              style={{ padding: '0.4rem 0.5rem', fontSize: '0.75rem', border: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}
+              className={`btn ${sidebarView === 'active' ? 'btn-primary' : 'btn-ghost'}`}
+              style={{ padding: '0.28rem 0.25rem', fontSize: '0.75rem' }}
+              onClick={() => setSidebarView('active')}
             >
-              <ArrowUpDown size={13} /> {sortBy === 'updated' ? '時間' : '標題'}
+              筆記 ({notes.filter(n => !workspaceMeta.notes[n.id]?.archived).length})
+            </button>
+            <button
+              type="button"
+              className={`btn ${sidebarView === 'archived' ? 'btn-primary' : 'btn-ghost'}`}
+              style={{ padding: '0.28rem 0.25rem', fontSize: '0.75rem' }}
+              onClick={() => setSidebarView('archived')}
+            >
+              封存 ({notes.filter(n => Boolean(workspaceMeta.notes[n.id]?.archived)).length})
+            </button>
+            <button
+              type="button"
+              className={`btn ${sidebarView === 'trash' ? 'btn-primary' : 'btn-ghost'}`}
+              style={{ padding: '0.28rem 0.25rem', fontSize: '0.75rem' }}
+              onClick={() => setSidebarView('trash')}
+            >
+              回收桶 ({workspaceMeta.trash.length})
             </button>
           </div>
-          {isLoading ? (
+
+          {sidebarView !== 'trash' && (
+            <>
+              <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+                  <Search size={14} color="var(--text-secondary)" style={{ position: 'absolute', left: '0.55rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="搜尋標題或內容..."
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    style={{ padding: '0.4rem 0.55rem 0.4rem 1.85rem', fontSize: '0.82rem' }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setSortBy(prev => (prev === 'updated' ? 'title' : 'updated'))}
+                  title={sortBy === 'updated' ? '目前依更新時間排序（點擊改為依標題）' : '目前依標題排序（點擊改為依更新時間）'}
+                  style={{ padding: '0.4rem 0.5rem', fontSize: '0.75rem', border: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}
+                >
+                  <ArrowUpDown size={13} /> {sortBy === 'updated' ? '時間' : '標題'}
+                </button>
+              </div>
+              {(allCategories.length > 0 || allTags.length > 0) && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+                  <button
+                    type="button"
+                    className={`btn ${!activeCategoryFilter && !activeTagFilter ? 'btn-primary' : 'btn-ghost'}`}
+                    style={{ padding: '0.15rem 0.45rem', fontSize: '0.7rem', borderRadius: '999px', border: '1px solid var(--border-color)' }}
+                    onClick={() => { setActiveCategoryFilter(''); setActiveTagFilter(''); }}
+                  >
+                    全部
+                  </button>
+                  {allCategories.map(cat => (
+                    <button
+                      key={`cat-${cat}`}
+                      type="button"
+                      className={`btn ${activeCategoryFilter === cat ? 'btn-primary' : 'btn-ghost'}`}
+                      style={{ padding: '0.15rem 0.45rem', fontSize: '0.7rem', borderRadius: '999px', border: '1px solid var(--border-color)' }}
+                      onClick={() => setActiveCategoryFilter(prev => (prev === cat ? '' : cat))}
+                    >
+                      📁 {cat}
+                    </button>
+                  ))}
+                  {allTags.map(tag => (
+                    <button
+                      key={`tag-${tag}`}
+                      type="button"
+                      className={`btn ${activeTagFilter === tag ? 'btn-primary' : 'btn-ghost'}`}
+                      style={{ padding: '0.15rem 0.45rem', fontSize: '0.7rem', borderRadius: '999px', border: '1px solid var(--border-color)' }}
+                      onClick={() => setActiveTagFilter(prev => (prev === tag ? '' : tag))}
+                    >
+                      #{tag}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {sidebarView === 'trash' ? (
+            workspaceMeta.trash.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                回收桶目前是空的。
+              </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="button" className="btn btn-ghost" style={{ padding: '0.25rem 0.5rem', fontSize: '0.74rem', color: 'var(--danger)' }} onClick={handleEmptyTrash}>
+                    清空回收桶
+                  </button>
+                </div>
+                {workspaceMeta.trash.map(item => (
+                  <div
+                    key={item.id}
+                    style={{
+                      padding: '0.65rem 0.75rem',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: 'var(--bg-subtle)',
+                      border: '1px solid var(--border-color)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.35rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.35rem' }}>
+                      <strong style={{ fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</strong>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', flexShrink: 0 }}>
+                        {item.deletedAt.slice(5, 10)}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {summarizeNoteContent(item.content).snippet || '（空白筆記）'}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ padding: '0.2rem 0.55rem', fontSize: '0.74rem' }}
+                        onClick={() => handleRestoreFromTrash(item)}
+                      >
+                        <RotateCcw size={12} /> 還原
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ padding: '0.2rem 0.45rem', fontSize: '0.74rem', color: 'var(--danger)' }}
+                        onClick={() => handlePermanentDeleteTrash(item.id)}
+                      >
+                        永久刪除
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )
+          ) : isLoading ? (
             <div style={{ textAlign: 'center', padding: '2rem' }}><Loader2 className="animate-spin" color="var(--accent-primary)" /></div>
           ) : visibleNotes.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              {notes.length === 0 ? '這個記事本目前沒有筆記。點擊上方 ➕ 建立第一篇吧！' : '找不到符合關鍵字的筆記'}
+              {sidebarView === 'archived'
+                ? '目前沒有已封存的筆記。'
+                : (notes.length === 0 ? '這個記事本目前沒有筆記。點擊上方 ➕ 建立第一篇吧！' : '找不到符合關鍵字的筆記')}
             </div>
           ) : (
             visibleNotes.map(note => {
               const meta = notePreviews[note.id];
+              const nMeta = workspaceMeta.notes[note.id];
               const isListPinned = listPinnedIds.has(note.id);
               const isSelected = activeNote?.id === note.id;
               const dateLabel = note.modifiedTime ? new Date(note.modifiedTime).toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' }) : '';
+              const isOverdue = Boolean(nMeta?.dueDate && nMeta.dueDate < todayIso && (!meta || meta.todoTotal === 0 || meta.todoDone < meta.todoTotal));
 
               return (
               <div 
@@ -432,6 +717,16 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
                     >
                       <Bookmark size={13} color={isListPinned ? "var(--warning)" : "var(--text-secondary)"} fill={isListPinned ? "var(--accent-gold)" : "none"} />
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ padding: '0.2rem', opacity: 0.65 }}
+                      title={nMeta?.archived ? '解除封存' : '封存筆記'}
+                      aria-label={nMeta?.archived ? '解除封存' : '封存筆記'}
+                      onClick={(e) => toggleArchiveNote(e, note.id)}
+                    >
+                      {nMeta?.archived ? <ArchiveRestore size={13} color="var(--accent-primary)" /> : <Archive size={13} color="var(--text-secondary)" />}
+                    </button>
                     {showAndroidPin && (
                       <button
                         className="btn btn-ghost"
@@ -455,6 +750,25 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
                     </button>
                   </div>
                 </div>
+                {(nMeta?.category || (nMeta?.tags && nMeta.tags.length > 0) || nMeta?.dueDate) && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem', fontSize: '0.68rem' }}>
+                    {nMeta?.category && (
+                      <span style={{ padding: '0 5px', borderRadius: '4px', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)' }}>
+                        {nMeta.category}
+                      </span>
+                    )}
+                    {nMeta?.tags?.map(t => (
+                      <span key={t} style={{ padding: '0 5px', borderRadius: '4px', backgroundColor: 'var(--accent-soft)', color: 'var(--accent-primary)' }}>
+                        #{t}
+                      </span>
+                    ))}
+                    {nMeta?.dueDate && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', padding: '0 5px', borderRadius: '4px', backgroundColor: isOverdue ? 'rgba(240,113,103,0.2)' : 'var(--accent-gold-soft)', color: isOverdue ? 'var(--danger)' : 'var(--accent-primary)', fontWeight: 600 }}>
+                        <CalendarClock size={10} /> {nMeta.dueDate}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
                   <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
                     {meta?.snippet || '（空白筆記）'}
@@ -483,6 +797,8 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
           <NoteEditor
             note={activeNote}
             folderName={activeFolderName}
+            noteMeta={workspaceMeta.notes[activeNote.id]}
+            onUpdateMeta={(patch) => updateSingleNoteMeta(activeNote.id, patch)}
             onPinToWidget={showAndroidPin ? (txt) => handlePinNote(activeNote, txt) : undefined}
             onNoteContentChange={handleNoteContentUpdated}
           />

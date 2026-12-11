@@ -4,12 +4,99 @@ import {
   updateFile,
   deleteFile,
   ensureFolderPath,
+  resolveFileInSubpathOrRoot,
   listFilesInSubpathWithFallback,
   DRIVE_PATHS,
 } from './drive';
 import { diff_match_patch } from 'diff-match-patch';
 
 const dmp = new diff_match_patch();
+
+export interface NoteMetaEntry {
+  tags?: string[];
+  category?: string;
+  archived?: boolean;
+  pinned?: boolean;
+  dueDate?: string; // YYYY-MM-DD
+}
+
+export interface TrashedNoteEntry {
+  id: string;
+  title: string;
+  content: string;
+  deletedAt: string;
+  meta?: NoteMetaEntry;
+}
+
+export interface NotesWorkspaceMeta {
+  notes: Record<string, NoteMetaEntry>;
+  trash: TrashedNoteEntry[];
+}
+
+const NOTES_META_FILENAME = 'notes_meta.json';
+const NOTES_META_CACHE_PREFIX = 'junhouse_notes_meta_';
+
+function loadCachedNotesMeta(folderId: string): NotesWorkspaceMeta {
+  try {
+    const raw = localStorage.getItem(`${NOTES_META_CACHE_PREFIX}${folderId}`);
+    if (!raw) return { notes: {}, trash: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      notes: parsed?.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
+      trash: Array.isArray(parsed?.trash) ? parsed.trash : [],
+    };
+  } catch {
+    return { notes: {}, trash: [] };
+  }
+}
+
+function saveCachedNotesMeta(folderId: string, meta: NotesWorkspaceMeta) {
+  try {
+    localStorage.setItem(`${NOTES_META_CACHE_PREFIX}${folderId}`, JSON.stringify(meta));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function getNotesWorkspaceMeta(token: string, folderId: string): Promise<NotesWorkspaceMeta> {
+  const { file } = await resolveFileInSubpathOrRoot(token, folderId, DRIVE_PATHS.NOTES, NOTES_META_FILENAME);
+  if (!file) {
+    return loadCachedNotesMeta(folderId);
+  }
+  try {
+    const text = await readFileContent(token, file.id);
+    const parsed = JSON.parse(text);
+    const meta: NotesWorkspaceMeta = {
+      notes: parsed?.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
+      trash: Array.isArray(parsed?.trash) ? parsed.trash : [],
+    };
+    saveCachedNotesMeta(folderId, meta);
+    return meta;
+  } catch (e) {
+    console.warn('Failed to parse notes_meta.json:', e);
+    return loadCachedNotesMeta(folderId);
+  }
+}
+
+export async function saveNotesWorkspaceMeta(
+  token: string,
+  folderId: string,
+  meta: NotesWorkspaceMeta
+): Promise<void> {
+  saveCachedNotesMeta(folderId, meta);
+  const { targetFolderId, file } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.NOTES,
+    NOTES_META_FILENAME
+  );
+  const jsonStr = JSON.stringify(meta, null, 2);
+  if (file) {
+    await updateFile(token, file.id, jsonStr, 'application/json');
+  } else {
+    await createFile(token, targetFolderId, NOTES_META_FILENAME, jsonStr, 'application/json');
+  }
+}
 
 export interface NoteItem {
   id: string; // The Google Drive File ID
@@ -27,6 +114,7 @@ export async function getNotesList(token: string, folderId: string): Promise<Not
     f => {
       const lowerName = f.name.toLowerCase();
       return (
+        f.name !== NOTES_META_FILENAME &&
         f.mimeType !== 'application/vnd.android.package-archive' &&
         !lowerName.endsWith('.json') &&
         !lowerName.endsWith('.txt') &&

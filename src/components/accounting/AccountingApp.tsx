@@ -29,7 +29,7 @@ import AccountsModal from './AccountsModal';
 import AccountingReportTab from './AccountingReportTab';
 import CreditCardTab from './CreditCardTab';
 import { isAndroidNativeApp } from '../../lib/nativeAuth';
-import { getQuickAccountingWidgetState, pinQuickAccountingWidget, syncQuickAccountingToWidget } from '../../lib/quickAccountingWidget';
+import { getQuickAccountingWidgetState, pinQuickAccountingWidget, syncQuickAccountingToWidget, syncAccountingSummaryToWidget } from '../../lib/quickAccountingWidget';
 
 
 const DISTINCT_COLORS = [
@@ -351,6 +351,53 @@ export default function AccountingApp() {
       }
     }
   }, [token, folderId, records.length, isLoading]);
+
+  useEffect(() => {
+    if (!isAndroidApp || !folderId || !hasLoadedOnce) return;
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    const ym = todayStr.substring(0, 7);
+    let monthGeneralExpense = 0;
+    let monthFixedExpense = 0;
+    let todayExpense = 0;
+    let monthIncome = 0;
+
+    for (const r of records) {
+      if (r.isDeleted) continue;
+      if (r.date.startsWith(ym)) {
+        if (r.type === 'expense') {
+          monthGeneralExpense += r.amount;
+          if (r.date === todayStr) todayExpense += r.amount;
+        } else if (r.type === 'income') {
+          monthIncome += r.amount;
+        }
+      }
+    }
+    for (const f of fixedExpenses) {
+      if ((!f.startDate || f.startDate <= ym) && (!f.endDate || ym <= f.endDate)) {
+        if ((f.type || 'expense') === 'income') monthIncome += f.amount;
+        else monthFixedExpense += f.amount;
+      }
+    }
+    for (const inst of installments) {
+      if (ym < inst.startDate) continue;
+      const start = new Date(`${inst.startDate}-01`);
+      const cur = new Date(`${ym}-01`);
+      const months = (cur.getFullYear() - start.getFullYear()) * 12 + (cur.getMonth() - start.getMonth()) + 1;
+      if (months > 0 && months <= inst.terms) {
+        monthFixedExpense += Math.round((inst.totalAmount * (1 + (inst.interestRate || 0) / 100)) / inst.terms);
+      }
+    }
+
+    syncAccountingSummaryToWidget({
+      summaryMonth: ym,
+      monthGeneralExpense,
+      monthFixedExpense,
+      todayExpense,
+      monthIncome,
+      monthBalance: monthIncome - (monthGeneralExpense + monthFixedExpense),
+    });
+  }, [isAndroidApp, folderId, hasLoadedOnce, records, fixedExpenses, installments]);
 
   useEffect(() => {
     const handleVisibility = () => {

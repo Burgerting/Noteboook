@@ -6,8 +6,12 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.view.View;
 import android.widget.RemoteViews;
+import com.eating.syncapp.MainActivity;
 import com.eating.syncapp.R;
+import java.text.NumberFormat;
+import java.util.Locale;
 
 public class QuickAccountingWidgetProvider extends AppWidgetProvider {
 
@@ -51,16 +55,50 @@ public class QuickAccountingWidgetProvider extends AppWidgetProvider {
 
         views.setTextViewText(R.id.widget_qa_folder_badge, folderName.isEmpty() ? "未綁定空間" : folderName);
         views.setTextViewText(R.id.widget_qa_status, statusText.isEmpty() ? "點擊直接編輯" : statusText);
+
+        if (QuickAccountingStore.hasSummary(context)) {
+            views.setViewVisibility(R.id.widget_qa_summary_box, View.VISIBLE);
+            NumberFormat nf = NumberFormat.getNumberInstance(Locale.US);
+            String m = QuickAccountingStore.getSummaryMonth(context);
+            long gen = QuickAccountingStore.getMonthGeneralExpense(context);
+            long fix = QuickAccountingStore.getMonthFixedExpense(context);
+            long todayExp = QuickAccountingStore.getTodayExpense(context);
+            long inc = QuickAccountingStore.getMonthIncome(context);
+            long bal = QuickAccountingStore.getMonthBalance(context);
+            views.setTextViewText(
+                R.id.widget_qa_summary_line1,
+                (m.isEmpty() ? "本月" : m) + " 一般 $" + nf.format(gen) + " · 固定 $" + nf.format(fix) + " · 今日 $" + nf.format(todayExp)
+            );
+            String balStr = (bal < 0 ? "-$" + nf.format(Math.abs(bal)) : "$" + nf.format(bal));
+            views.setTextViewText(
+                R.id.widget_qa_summary_line2,
+                "本月收入 $" + nf.format(inc) + " · 結餘 " + balStr
+            );
+        } else {
+            views.setViewVisibility(R.id.widget_qa_summary_box, View.GONE);
+        }
+
         if (preview.isEmpty()) {
             views.setTextViewText(
                 R.id.widget_qa_body,
                 folderName.isEmpty()
-                    ? "請先開啟一次 SyncApp 記帳本同步空間與帳號"
+                    ? "請先開啟一次 JunHouse 記帳本同步空間與帳號"
                     : "（尚無內容，點擊即可在桌面直接記帳，不用開啟 App）"
             );
         } else {
             views.setTextViewText(R.id.widget_qa_body, preview);
         }
+
+        // Tap "↗ App" -> open JunHouse App directly
+        Intent openAppIntent = new Intent(context, MainActivity.class);
+        openAppIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openAppPending = PendingIntent.getActivity(
+            context,
+            appWidgetId * 10 + 4,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(R.id.widget_qa_btn_open_app, openAppPending);
 
         // Tap card -> open floating editor directly over home screen
         Intent editIntent = new Intent(context, QuickAccountingEditActivity.class);

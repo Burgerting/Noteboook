@@ -21,6 +21,13 @@ public final class QuickAccountingStore {
     private static final String KEY_UPDATED_AT = "updated_at";
     private static final String KEY_PENDING_SYNC = "pending_sync";
     private static final String KEY_SYNC_STATUS_TEXT = "sync_status_text";
+    private static final String KEY_SUMMARY_MONTH = "summary_month";
+    private static final String KEY_MONTH_GENERAL_EXPENSE = "month_general_expense";
+    private static final String KEY_MONTH_FIXED_EXPENSE = "month_fixed_expense";
+    private static final String KEY_TODAY_EXPENSE = "today_expense";
+    private static final String KEY_MONTH_INCOME = "month_income";
+    private static final String KEY_MONTH_BALANCE = "month_balance";
+    private static final String KEY_HAS_SUMMARY = "has_summary";
 
     private QuickAccountingStore() {}
 
@@ -142,6 +149,54 @@ public final class QuickAccountingStore {
 
     public static synchronized String getSyncStatusText(Context context) {
         return prefs(context).getString(KEY_SYNC_STATUS_TEXT, "");
+    }
+
+    public static synchronized void saveSummary(
+        Context context,
+        String summaryMonth,
+        long monthGeneralExpense,
+        long monthFixedExpense,
+        long todayExpense,
+        long monthIncome,
+        long monthBalance
+    ) {
+        prefs(context).edit()
+            .putBoolean(KEY_HAS_SUMMARY, true)
+            .putString(KEY_SUMMARY_MONTH, summaryMonth != null ? summaryMonth : "")
+            .putLong(KEY_MONTH_GENERAL_EXPENSE, monthGeneralExpense)
+            .putLong(KEY_MONTH_FIXED_EXPENSE, monthFixedExpense)
+            .putLong(KEY_TODAY_EXPENSE, todayExpense)
+            .putLong(KEY_MONTH_INCOME, monthIncome)
+            .putLong(KEY_MONTH_BALANCE, monthBalance)
+            .apply();
+    }
+
+    public static synchronized boolean hasSummary(Context context) {
+        return prefs(context).getBoolean(KEY_HAS_SUMMARY, false);
+    }
+
+    public static synchronized String getSummaryMonth(Context context) {
+        return prefs(context).getString(KEY_SUMMARY_MONTH, "");
+    }
+
+    public static synchronized long getMonthGeneralExpense(Context context) {
+        return prefs(context).getLong(KEY_MONTH_GENERAL_EXPENSE, 0L);
+    }
+
+    public static synchronized long getMonthFixedExpense(Context context) {
+        return prefs(context).getLong(KEY_MONTH_FIXED_EXPENSE, 0L);
+    }
+
+    public static synchronized long getTodayExpense(Context context) {
+        return prefs(context).getLong(KEY_TODAY_EXPENSE, 0L);
+    }
+
+    public static synchronized long getMonthIncome(Context context) {
+        return prefs(context).getLong(KEY_MONTH_INCOME, 0L);
+    }
+
+    public static synchronized long getMonthBalance(Context context) {
+        return prefs(context).getLong(KEY_MONTH_BALANCE, 0L);
     }
 
     public static synchronized boolean hasUsableToken(Context context) {

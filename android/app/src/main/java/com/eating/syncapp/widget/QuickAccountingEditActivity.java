@@ -41,6 +41,10 @@ public class QuickAccountingEditActivity extends AppCompatActivity {
         Button chipToday = findViewById(R.id.qa_chip_today);
         Button chipEnzo = findViewById(R.id.qa_chip_enzo);
         Button chipLily = findViewById(R.id.qa_chip_lily);
+        Button chipAmt50 = findViewById(R.id.qa_chip_amt_50);
+        Button chipAmt100 = findViewById(R.id.qa_chip_amt_100);
+        Button chipAmt200 = findViewById(R.id.qa_chip_amt_200);
+        Button chipAmt500 = findViewById(R.id.qa_chip_amt_500);
         Button chipPull = findViewById(R.id.qa_chip_pull);
         editText = findViewById(R.id.qa_edit_text);
         statusView = findViewById(R.id.qa_edit_status);
@@ -106,6 +110,10 @@ public class QuickAccountingEditActivity extends AppCompatActivity {
         chipToday.setOnClickListener(v -> insertSnippet(todayDateStr() + " ", true));
         chipEnzo.setOnClickListener(v -> insertSnippet("@Enzo ", false));
         chipLily.setOnClickListener(v -> insertSnippet("@Lily ", false));
+        chipAmt50.setOnClickListener(v -> insertSnippet("50元", false));
+        chipAmt100.setOnClickListener(v -> insertSnippet("100元", false));
+        chipAmt200.setOnClickListener(v -> insertSnippet("200元", false));
+        chipAmt500.setOnClickListener(v -> insertSnippet("500元", false));
         chipPull.setOnClickListener(v -> pullFromCloud(true));
 
         saveBtn.setOnClickListener(v -> saveAndClose());
