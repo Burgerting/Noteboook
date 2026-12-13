@@ -761,10 +761,12 @@ select.input-field option {
 }
 
 .notes-sidebar {
-  width: 340px;
+  width: 360px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .notes-editor {
@@ -780,15 +782,19 @@ select.input-field option {
     height: auto;
     min-height: 100%;
   }
-  
+
   .notes-sidebar {
     width: 100%;
     flex: 0 0 auto;
-    max-height: 58vh;
   }
-  
+
+  .notes-sidebar.is-expanded {
+    min-height: 44vh;
+    max-height: 70vh;
+  }
+
   .notes-editor {
     flex: 1 0 auto;
-    min-height: 460px;
+    min-height: 480px;
   }
 }

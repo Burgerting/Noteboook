@@ -8,6 +8,12 @@ import './index.css'
 
 if ('serviceWorker' in navigator) {
   let refreshing = false;
+  const triggerSwUpdate = () => {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => regs.forEach((reg) => reg.update().catch(() => {})))
+      .catch(() => {});
+  };
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (refreshing) return;
     refreshing = true;
@@ -15,9 +21,12 @@ if ('serviceWorker' in navigator) {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      navigator.serviceWorker.getRegistration().then(reg => reg?.update()).catch(() => {});
+      triggerSwUpdate();
     }
   });
+  window.addEventListener('focus', triggerSwUpdate);
+  window.addEventListener('pageshow', triggerSwUpdate);
+  window.setTimeout(triggerSwUpdate, 1500);
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

@@ -506,9 +506,9 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
     <div className="notes-layout">
       
       {/* Sub Sidebar: Note List for current Workspace */}
-      <div className="glass-panel notes-sidebar">
+      <div className={`glass-panel notes-sidebar ${isListExpanded ? 'is-expanded' : ''}`}>
         <div 
-          style={{ padding: '1rem', borderBottom: isListExpanded ? '1px solid var(--border-color)' : 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
+          style={{ padding: '1rem', borderBottom: isListExpanded ? '1px solid var(--border-color)' : 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', flexShrink: 0 }}
           onClick={() => setIsListExpanded(!isListExpanded)}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -523,7 +523,9 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
         </div>
         
         {isListExpanded && (
-          <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          <>
+          {/* Pinned controls: View Tabs + Search/Filter */}
+          <div style={{ flexShrink: 0, padding: '0.55rem 0.6rem 0.35rem', display: 'flex', flexDirection: 'column', gap: '0.45rem', borderBottom: '1px solid var(--border-color)' }}>
           {/* View Tabs: Active / Archived / Trash */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.25rem', background: 'var(--bg-subtle)', padding: '0.2rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
             <button
@@ -612,6 +614,10 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
               )}
             </>
           )}
+          </div>
+
+          {/* Scrollable notes list */}
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0.45rem 0.6rem 0.65rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
 
           {sidebarView === 'trash' ? (
             workspaceMeta.trash.length === 0 ? (
@@ -788,6 +794,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
             })
           )}
           </div>
+          </>
         )}
       </div>
 
