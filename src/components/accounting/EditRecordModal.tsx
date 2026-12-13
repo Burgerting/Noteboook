@@ -13,7 +13,7 @@ interface EditRecordModalProps {
   folderId?: string | null;
 }
 
-const STANDARD_CATS = ['吃飯', '生活', '交通', '社交', '衣著', '設備', '旅遊', '小孩', '玩具', '房租', '貸款', '醫療', '訂閱', '雜支', '薪資', '被動收入', '收入'];
+const STANDARD_CATS = ['吃飯', '生活', '交通', '社交', '衣著', '設備', '旅遊', '小孩', '玩具', '房租', '貸款', '醫療', '保險', '訂閱', '雜支', '薪資', '被動收入', '收入'];
 
 export default function EditRecordModal({
   isOpen,

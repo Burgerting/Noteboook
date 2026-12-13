@@ -50,7 +50,7 @@ function getDistinctColor(index: number): string {
   return `hsl(${hue}, ${sat}%, ${light}%)`;
 }
 
-const DEFAULT_EXPENSE_CATEGORIES = ['吃飯', '生活', '交通', '社交', '衣著', '設備', '旅遊', '小孩', '玩具', '房租', '貸款', '醫療', '訂閱', '雜支'];
+const DEFAULT_EXPENSE_CATEGORIES = ['吃飯', '生活', '交通', '社交', '衣著', '設備', '旅遊', '小孩', '玩具', '房租', '貸款', '醫療', '保險', '訂閱', '雜支'];
 const DEFAULT_INCOME_CATEGORIES = ['薪資', '被動收入', '獎金', '退稅', '其他收入'];
 
 interface ParsedDetailItem {
