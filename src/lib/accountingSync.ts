@@ -25,6 +25,29 @@ export interface AccountingRecord {
   account?: string;
   receiptFileId?: string;
   receiptFileName?: string;
+  tripId?: string;
+  tripName?: string;
+  travelSubCategory?: string;
+  tripExcluded?: boolean;
+}
+
+export const TRAVEL_SUB_CATEGORIES = [
+  '機票與交通',
+  '住宿',
+  '餐飲美食',
+  '門票與體驗',
+  '購物伴手禮',
+  '保險與通訊',
+] as const;
+
+export interface TravelTripMeta {
+  id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  country?: string;
+  source?: string;
+  customTitle?: boolean;
 }
 
 export interface AccountItem {
@@ -172,6 +195,7 @@ export function getCachedAccountingSnapshot(folderId: string): {
   installments: Installment[];
   chartOptions: ChartOption[];
   accounts: AccountItem[];
+  travelTrips: TravelTripMeta[];
   lastSyncedAt: string;
 } {
   const cache = loadLocalAccountingCache(folderId);
@@ -195,6 +219,7 @@ export function getCachedAccountingSnapshot(folderId: string): {
   const instData = cache.settings['installments.json']?.data;
   const chartData = cache.settings['chart_options.json']?.data;
   const accountsData = cache.settings['accounts.json']?.data;
+  const travelTripsData = cache.settings['travel_trips.json']?.data;
 
   return {
     records,
@@ -202,6 +227,7 @@ export function getCachedAccountingSnapshot(folderId: string): {
     installments: Array.isArray(instData) ? (instData as Installment[]) : [],
     chartOptions: Array.isArray(chartData) ? parseChartOptionsPayload(chartData) : [],
     accounts: Array.isArray(accountsData) && accountsData.length > 0 ? (accountsData as AccountItem[]) : DEFAULT_ACCOUNTS,
+    travelTrips: Array.isArray(travelTripsData) ? (travelTripsData as TravelTripMeta[]) : [],
     lastSyncedAt: cache.lastSyncedAt,
   };
 }
@@ -861,7 +887,31 @@ export async function saveAccounts(token: string, folderId: string, accounts: Ac
   void upsertSyncIndexEntries(token, folderId, [{ file: savedFile, recordCount: accounts.length }], 'web');
 }
 
-// Single-listing incremental settings loader for fixed_expenses.json, installments.json, chart_options.json, and accounts.json
+export async function saveTravelTrips(token: string, folderId: string, trips: TravelTripMeta[]) {
+  const fileName = 'travel_trips.json';
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_SETTINGS,
+    fileName
+  );
+  const jsonStr = JSON.stringify(trips, null, 2);
+  const savedFile = fileInfo
+    ? await updateFile(token, fileInfo.id, jsonStr, 'application/json')
+    : await createFile(token, targetFolderId, fileName, jsonStr, 'application/json');
+
+  const cache = loadLocalAccountingCache(folderId);
+  cache.settings['travel_trips.json'] = {
+    fileId: savedFile.id,
+    modifiedTime: savedFile.modifiedTime || new Date().toISOString(),
+    md5Checksum: savedFile.md5Checksum,
+    data: trips,
+  };
+  saveLocalAccountingCache(folderId, cache);
+  void upsertSyncIndexEntries(token, folderId, [{ file: savedFile, recordCount: trips.length }], 'web');
+}
+
+// Single-listing incremental settings loader for fixed_expenses.json, installments.json, chart_options.json, accounts.json, and travel_trips.json
 export async function loadAccountingSettingsIncremental(
   token: string,
   folderId: string,
@@ -871,8 +921,9 @@ export async function loadAccountingSettingsIncremental(
   installments: Installment[];
   chartOptions: ChartOption[];
   accounts: AccountItem[];
+  travelTrips: TravelTripMeta[];
 }> {
-  const targetNames = new Set(['fixed_expenses.json', 'installments.json', 'chart_options.json', 'accounts.json']);
+  const targetNames = new Set(['fixed_expenses.json', 'installments.json', 'chart_options.json', 'accounts.json', 'travel_trips.json']);
   const { files } = await listFilesInSubpathWithFallback(
     token,
     folderId,
@@ -907,11 +958,12 @@ export async function loadAccountingSettingsIncremental(
     }
   };
 
-  const [fixedRaw, instRaw, chartRaw, accountsRaw] = await Promise.all([
+  const [fixedRaw, instRaw, chartRaw, accountsRaw, travelTripsRaw] = await Promise.all([
     loadOne<FixedExpense[]>('fixed_expenses.json', []),
     loadOne<Installment[]>('installments.json', []),
     loadOne<unknown>('chart_options.json', null),
     loadOne<AccountItem[] | null>('accounts.json', null),
+    loadOne<TravelTripMeta[] | null>('travel_trips.json', null),
   ]);
 
   if (dirty) {
@@ -923,6 +975,7 @@ export async function loadAccountingSettingsIncremental(
     installments: Array.isArray(instRaw) ? instRaw : [],
     chartOptions: parseChartOptionsPayload(chartRaw),
     accounts: Array.isArray(accountsRaw) && accountsRaw.length > 0 ? accountsRaw : DEFAULT_ACCOUNTS,
+    travelTrips: Array.isArray(travelTripsRaw) ? travelTripsRaw : [],
   };
 }
 

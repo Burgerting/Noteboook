@@ -7,11 +7,12 @@ import {
   clearLocalAccountingCache,
   saveMonthAccountingRecords,
   saveChartOptions,
+  saveTravelTrips,
   getQuickExpenseTextWithMeta,
   getQuickExpenseArchiveText,
   saveQuickExpenseText,
 } from '../../lib/accountingSync';
-import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats, AccountItem } from '../../lib/accountingSync';
+import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats, AccountItem, TravelTripMeta } from '../../lib/accountingSync';
 import { DEFAULT_ACCOUNTS } from '../../lib/accountingSync';
 import { readFileAsObjectUrl, uploadReceiptImage } from '../../lib/drive';
 import {
@@ -28,6 +29,7 @@ import InstallmentsModal from './InstallmentsModal';
 import AccountsModal from './AccountsModal';
 import AccountingReportTab from './AccountingReportTab';
 import CreditCardTab from './CreditCardTab';
+import TravelLedgerTab from './TravelLedgerTab';
 import { isAndroidNativeApp } from '../../lib/nativeAuth';
 import { getQuickAccountingWidgetState, pinQuickAccountingWidget, syncQuickAccountingToWidget, syncAccountingSummaryToWidget } from '../../lib/quickAccountingWidget';
 
@@ -153,6 +155,7 @@ export default function AccountingApp() {
   const [fixedExpenses, setFixedExpenses] = useState<FixedExpense[]>([]);
   const [installments, setInstallments] = useState<Installment[]>([]);
   const [accounts, setAccounts] = useState<AccountItem[]>(DEFAULT_ACCOUNTS);
+  const [travelTrips, setTravelTrips] = useState<TravelTripMeta[]>([]);
   const [chartOptions, setChartOptions] = useState<ChartOption[]>([]);
   const [newChartOption, setNewChartOption] = useState('');
   const [newOptionMatchType, setNewOptionMatchType] = useState<'category'|'note'>('note');
@@ -211,7 +214,7 @@ export default function AccountingApp() {
   });
   
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'general'|'report'|'credit_card'>('general');
+  const [activeTab, setActiveTab] = useState<'general'|'report'|'travel'|'credit_card'>('general');
   const [expandedRecordIds, setExpandedRecordIds] = useState<Set<string>>(() => new Set());
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
@@ -257,6 +260,7 @@ export default function AccountingApp() {
       setInstallments(settingsRes.installments);
       setChartOptions(settingsRes.chartOptions);
       setAccounts(settingsRes.accounts);
+      setTravelTrips(settingsRes.travelTrips);
       lastSyncAtRef.current = Date.now();
     } catch (e) {
       console.error(e);
@@ -317,6 +321,7 @@ export default function AccountingApp() {
       setInstallments(snap.installments);
       setChartOptions(snap.chartOptions);
       setAccounts(snap.accounts);
+      setTravelTrips(snap.travelTrips);
       setHasLoadedOnce(true);
     } else {
       setRecords([]);
@@ -325,6 +330,7 @@ export default function AccountingApp() {
       setInstallments([]);
       setChartOptions([]);
       setAccounts(DEFAULT_ACCOUNTS);
+      setTravelTrips([]);
       setHasLoadedOnce(false);
     }
     setSyncStats(null);
@@ -807,6 +813,29 @@ export default function AccountingApp() {
     }
   };
 
+  const handleSaveTravelTrips = async (nextTrips: TravelTripMeta[]) => {
+    setTravelTrips(nextTrips);
+    if (token && folderId) {
+      await saveTravelTrips(token, folderId, nextTrips);
+    }
+  };
+
+  const handleUpdateRecordTravel = async (
+    targetRec: AccountingRecord,
+    patch: Partial<Pick<AccountingRecord, 'tripId' | 'tripName' | 'travelSubCategory' | 'tripExcluded'>>
+  ) => {
+    const ts = Date.now();
+    const updatedRecords = records.map(r =>
+      r.id === targetRec.id ? { ...r, ...patch, timestamp: ts } : r
+    );
+    setRecords(updatedRecords);
+    if (token && folderId) {
+      const ym = targetRec.date.substring(0, 7);
+      const monthRecs = updatedRecords.filter(r => r.date.startsWith(ym));
+      await saveMonthAccountingRecords(token, folderId, ym, monthRecs);
+    }
+  };
+
   const activeRecords = [...records.filter(r => !r.isDeleted), ...dynamicFixedRecords];
   
   const getRecordSearchableText = (r: AccountingRecord) => {
@@ -950,6 +979,11 @@ export default function AccountingApp() {
               {r.account && (
                 <span style={{ flexShrink: 0, color: 'var(--text-secondary)', fontSize: '0.71rem', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)', padding: '0 5px', borderRadius: '4px' }}>
                   {r.account}
+                </span>
+              )}
+              {r.tripId && !r.tripExcluded && (
+                <span style={{ flexShrink: 0, color: 'var(--accent-primary)', fontSize: '0.71rem', backgroundColor: 'var(--accent-soft)', border: '1px solid var(--border-color)', padding: '0 5px', borderRadius: '4px' }}>
+                  ✈️ {(travelTrips.find(t => t.id === r.tripId)?.title || r.tripName || '旅遊')} · {r.travelSubCategory || '旅遊'}
                 </span>
               )}
               {r.receiptFileId && (
@@ -1236,6 +1270,17 @@ export default function AccountingApp() {
         }}
       >
         月報／年報
+      </button>
+      <button 
+        onClick={() => setActiveTab('travel')} 
+        style={{ 
+          background: 'none', border: 'none', padding: '0.5rem 1rem', fontSize: '1rem', cursor: 'pointer',
+          color: activeTab === 'travel' ? 'var(--accent-primary)' : 'var(--text-secondary)',
+          borderBottom: activeTab === 'travel' ? '2px solid var(--accent-primary)' : '2px solid transparent',
+          fontWeight: activeTab === 'travel' ? 'bold' : 'normal'
+        }}
+      >
+        ✈️ 旅遊帳本
       </button>
       <button 
         onClick={() => setActiveTab('credit_card')} 
@@ -2099,6 +2144,13 @@ export default function AccountingApp() {
         records={records}
         fixedExpenses={fixedExpenses}
         installments={installments}
+      />
+    ) : activeTab === 'travel' ? (
+      <TravelLedgerTab
+        records={records}
+        travelTrips={travelTrips}
+        onSaveTrips={handleSaveTravelTrips}
+        onUpdateRecordTravel={handleUpdateRecordTravel}
       />
     ) : (
       <CreditCardTab />
