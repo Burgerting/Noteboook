@@ -7,7 +7,7 @@ import NotesApp from './components/notes/NotesApp';
 import AccountingApp from './components/accounting/AccountingApp';
 import TravelApp from './components/travel/TravelApp';
 import FoodApp from './components/food/FoodApp';
-import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils, Sun, Moon } from 'lucide-react';
+import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils, Sun, Moon, WifiOff } from 'lucide-react';
 import { getOrCreatePersonalFolder } from './lib/drive';
 import FolderSelectModal from './components/FolderSelect';
 import { getPendingWidgetNote, onWidgetOpenNote } from './lib/stickyWidget';
@@ -34,6 +34,20 @@ function MainApp() {
   const activeApp = location.pathname.startsWith('/accounting') ? 'accounting' : location.pathname.startsWith('/travel') ? 'travel' : location.pathname.startsWith('/food') ? 'food' : 'notes';
   const [isInitializing, setIsInitializing] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
   const [theme, setTheme] = useState<'forest' | 'dark'>(() => {
     try {
       return localStorage.getItem('junhouse_theme') === 'dark' ? 'dark' : 'forest';
@@ -305,7 +319,23 @@ function MainApp() {
 
         {/* App Content */}
         <div className={`app-content ${activeApp === 'travel' ? 'travel-mode' : ''}`}>
-          {sessionExpired && (
+          {isOffline && (
+            <div style={{
+              marginBottom: '1rem',
+              padding: '0.65rem 1rem',
+              borderRadius: '0.5rem',
+              backgroundColor: 'rgba(100, 116, 139, 0.16)',
+              border: '1px solid rgba(148, 163, 184, 0.45)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.55rem',
+              fontSize: '0.86rem',
+            }}>
+              <WifiOff size={16} style={{ flexShrink: 0 }} />
+              <span>目前為離線模式：可瀏覽已快取的記事、記帳、旅遊行程與吃什麼清單（連網後自動同步）</span>
+            </div>
+          )}
+          {!isOffline && sessionExpired && (
             <div style={{
               marginBottom: '1rem',
               padding: '0.75rem 1rem',

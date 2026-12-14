@@ -16,6 +16,26 @@ export interface FoodList {
 }
 
 const FOOD_LISTS_FILE_NAME = 'syncapp_food_lists.json';
+const FOOD_LISTS_CACHE_PREFIX = 'junhouse_food_lists_';
+
+export function loadCachedFoodLists(folderId: string): FoodList[] {
+  try {
+    const raw = localStorage.getItem(`${FOOD_LISTS_CACHE_PREFIX}${folderId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedFoodLists(folderId: string, lists: FoodList[]): void {
+  try {
+    localStorage.setItem(`${FOOD_LISTS_CACHE_PREFIX}${folderId}`, JSON.stringify(lists));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export async function syncFoodLists(
   token: string,
@@ -58,6 +78,7 @@ export async function syncFoodLists(
   }
   
   const mergedLists = Array.from(recordMap.values()).sort((a, b) => b.timestamp - a.timestamp);
+  saveCachedFoodLists(folderId, mergedLists);
 
   if (hasLocalChanges) {
     const mergedJson = JSON.stringify(mergedLists, null, 2);

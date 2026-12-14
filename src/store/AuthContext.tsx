@@ -295,6 +295,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Proactively check token expiry on mount, foreground return, and every 45 minutes
   useEffect(() => {
     const checkAndRefresh = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       const cur = tokenRef.current;
       if (!cur || cur === 'mock-token') return;
       const expRaw = localStorage.getItem('google_token_expires_at');
@@ -311,10 +312,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         checkAndRefresh();
       }
     };
+    const handleOnline = () => {
+      checkAndRefresh();
+    };
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
     return () => {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
     };
   }, [refreshTokenSilently]);
 

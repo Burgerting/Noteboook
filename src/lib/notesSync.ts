@@ -35,8 +35,10 @@ export interface NotesWorkspaceMeta {
 
 const NOTES_META_FILENAME = 'notes_meta.json';
 const NOTES_META_CACHE_PREFIX = 'junhouse_notes_meta_';
+const NOTES_LIST_CACHE_PREFIX = 'junhouse_notes_list_';
+const NOTE_CONTENT_CACHE_PREFIX = 'junhouse_note_content_';
 
-function loadCachedNotesMeta(folderId: string): NotesWorkspaceMeta {
+export function loadCachedNotesMeta(folderId: string): NotesWorkspaceMeta {
   try {
     const raw = localStorage.getItem(`${NOTES_META_CACHE_PREFIX}${folderId}`);
     if (!raw) return { notes: {}, trash: [] };
@@ -58,12 +60,47 @@ function saveCachedNotesMeta(folderId: string, meta: NotesWorkspaceMeta) {
   }
 }
 
-export async function getNotesWorkspaceMeta(token: string, folderId: string): Promise<NotesWorkspaceMeta> {
-  const { file } = await resolveFileInSubpathOrRoot(token, folderId, DRIVE_PATHS.NOTES, NOTES_META_FILENAME);
-  if (!file) {
-    return loadCachedNotesMeta(folderId);
-  }
+export function loadCachedNotesList(folderId: string): NoteItem[] {
   try {
+    const raw = localStorage.getItem(`${NOTES_LIST_CACHE_PREFIX}${folderId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedNotesList(folderId: string, notes: NoteItem[]): void {
+  try {
+    localStorage.setItem(`${NOTES_LIST_CACHE_PREFIX}${folderId}`, JSON.stringify(notes));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadCachedNoteContent(fileId: string): string | null {
+  try {
+    return localStorage.getItem(`${NOTE_CONTENT_CACHE_PREFIX}${fileId}`);
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedNoteContent(fileId: string, content: string): void {
+  try {
+    localStorage.setItem(`${NOTE_CONTENT_CACHE_PREFIX}${fileId}`, content);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function getNotesWorkspaceMeta(token: string, folderId: string): Promise<NotesWorkspaceMeta> {
+  try {
+    const { file } = await resolveFileInSubpathOrRoot(token, folderId, DRIVE_PATHS.NOTES, NOTES_META_FILENAME);
+    if (!file) {
+      return loadCachedNotesMeta(folderId);
+    }
     const text = await readFileContent(token, file.id);
     const parsed = JSON.parse(text);
     const meta: NotesWorkspaceMeta = {
@@ -73,7 +110,7 @@ export async function getNotesWorkspaceMeta(token: string, folderId: string): Pr
     saveCachedNotesMeta(folderId, meta);
     return meta;
   } catch (e) {
-    console.warn('Failed to parse notes_meta.json:', e);
+    console.warn('Failed to fetch/parse notes_meta.json, using cache:', e);
     return loadCachedNotesMeta(folderId);
   }
 }
@@ -128,22 +165,35 @@ export async function getNotesList(token: string, folderId: string): Promise<Not
     }
   );
 
-  return noteFiles.map(f => ({
+  const items = noteFiles.map(f => ({
     id: f.id,
     name: f.name.replace('.md', ''),
     modifiedTime: f.modifiedTime || new Date().toISOString()
   }));
+  saveCachedNotesList(folderId, items);
+  return items;
 }
 
 // 2. Fetch specific note content
 export async function getNoteContent(token: string, fileId: string): Promise<string> {
-  return await readFileContent(token, fileId);
+  try {
+    const text = await readFileContent(token, fileId);
+    saveCachedNoteContent(fileId, text);
+    return text;
+  } catch (e) {
+    const cached = loadCachedNoteContent(fileId);
+    if (cached !== null) {
+      return cached;
+    }
+    throw e;
+  }
 }
 
 // 3. Create a new note inside notes/ subfolder
 export async function createNote(token: string, folderId: string, title: string, content: string = ''): Promise<NoteItem> {
   const targetFolderId = await ensureFolderPath(token, folderId, DRIVE_PATHS.NOTES);
   const file = await createFile(token, targetFolderId, `${title}.md`, content, 'text/markdown');
+  saveCachedNoteContent(file.id, content);
   return {
     id: file.id,
     name: title,
@@ -203,7 +253,8 @@ export async function syncNote(
 
   // Save the final merged content back to server
   const updatedFile = await updateFile(token, fileId, finalContent, 'text/markdown');
-  
+  saveCachedNoteContent(fileId, finalContent);
+
   return { 
     mergedContent: finalContent, 
     serverModifiedTime: updatedFile.modifiedTime || new Date().toISOString() 

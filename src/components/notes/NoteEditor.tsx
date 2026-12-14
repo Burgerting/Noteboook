@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { getNoteContent, syncNote } from '../../lib/notesSync';
+import { getNoteContent, syncNote, loadCachedNoteContent } from '../../lib/notesSync';
 import type { NoteItem, NoteMetaEntry } from '../../lib/notesSync';
 import { createFile, readFileAsObjectUrl } from '../../lib/drive';
 import { Save, Loader2, Image as ImageIcon, CheckCircle, List, ListOrdered, CheckSquare, Edit3, Eye, Pin, Bold, Italic, Heading2, Link as LinkIcon, Table, Code2, Download, Printer, Share2, Tag, X } from 'lucide-react';
@@ -199,6 +199,7 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
     note.modifiedTime ? new Date(note.modifiedTime).toLocaleTimeString('zh-TW', { hour12: false }) : ''
   );
   const [mode, setMode] = useState<'edit' | 'preview'>('preview');
+  const [offlineMissingCache, setOfflineMissingCache] = useState(false);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -215,10 +216,29 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
     let isMounted = true;
     const loadContent = async () => {
       if (!token) return;
-      setIsLoading(true);
+      setOfflineMissingCache(false);
+      const cached = loadCachedNoteContent(note.id);
+      if (cached !== null) {
+        setContent(cached);
+        setOriginalContent(cached);
+        setLastSavedAt(note.modifiedTime ? new Date(note.modifiedTime).toLocaleTimeString('zh-TW', { hour12: false }) : '');
+        setIsLoading(false);
+      } else {
+        setIsLoading(true);
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (cached === null && isMounted) {
+          setOfflineMissingCache(true);
+        }
+        if (isMounted) setIsLoading(false);
+        return;
+      }
+
       try {
         const text = await getNoteContent(token, note.id);
         if (isMounted) {
+          setOfflineMissingCache(false);
           setContent(text);
           setOriginalContent(text);
           setLastSavedAt(note.modifiedTime ? new Date(note.modifiedTime).toLocaleTimeString('zh-TW', { hour12: false }) : '');
@@ -236,6 +256,9 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
         }
       } catch (e) {
         console.error('Failed to load note content', e);
+        if (cached === null && typeof navigator !== 'undefined' && !navigator.onLine && isMounted) {
+          setOfflineMissingCache(true);
+        }
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -661,7 +684,11 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
       
       {/* Editor / Preview Area */}
       <div style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
-        {mode === 'edit' ? (
+        {offlineMissingCache && !isLoading ? (
+          <div style={{ padding: '2rem 1.5rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+            目前為離線模式，此篇筆記尚未快取。請於連網狀態下開啟過一次，之後即可離線瀏覽。
+          </div>
+        ) : mode === 'edit' ? (
           <textarea
             ref={textareaRef}
             value={content}

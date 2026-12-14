@@ -7,11 +7,14 @@ import {
   deleteNote,
   getNotesWorkspaceMeta,
   saveNotesWorkspaceMeta,
+  loadCachedNotesList,
+  loadCachedNoteContent,
+  loadCachedNotesMeta,
 } from '../../lib/notesSync';
 import type { NoteItem, NoteMetaEntry, NotesWorkspaceMeta, TrashedNoteEntry } from '../../lib/notesSync';
 import { updateFile } from '../../lib/drive';
 import NoteEditor from './NoteEditor';
-import { Plus, Trash2, FileText, Loader2, ChevronDown, ChevronRight, Pin, Search, ArrowUpDown, Bookmark, RotateCcw, Archive, ArchiveRestore, CalendarClock } from 'lucide-react';
+import { Plus, Trash2, FileText, Loader2, ChevronDown, ChevronRight, Pin, Search, ArrowUpDown, Bookmark, RotateCcw, Archive, ArchiveRestore, CalendarClock, WifiOff } from 'lucide-react';
 import {
   isAndroidNativeWidgetAvailable,
   syncNotesCatalogToWidget,
@@ -59,6 +62,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [activeNote, setActiveNote] = useState<NoteItem | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isOfflineCache, setIsOfflineCache] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [isListExpanded, setIsListExpanded] = useState(true);
   const [pinnedNoteIds, setPinnedNoteIds] = useState<Set<string>>(() => new Set());
@@ -127,14 +131,57 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
 
   const loadNotes = async () => {
     if (!token || !activeFolderId) return;
-    setIsLoading(true);
-    setActiveNote(null);
+
+    // Hydrate from localStorage cache immediately so offline or slow connections render right away
+    const cachedList = loadCachedNotesList(activeFolderId);
+    const cachedMeta = loadCachedNotesMeta(activeFolderId);
+    if (cachedList.length > 0) {
+      setWorkspaceMeta(cachedMeta);
+      setListPinnedIds(new Set(
+        Object.entries(cachedMeta.notes)
+          .filter(([, m]) => m.pinned)
+          .map(([id]) => id)
+      ));
+      setNotes(cachedList);
+      const cachedPreviews: Record<string, NotePreviewMeta> = {};
+      for (const n of cachedList) {
+        const cachedText = loadCachedNoteContent(n.id);
+        if (cachedText !== null) {
+          cachedPreviews[n.id] = summarizeNoteContent(cachedText);
+        }
+      }
+      if (Object.keys(cachedPreviews).length > 0) {
+        setNotePreviews(prev => ({ ...prev, ...cachedPreviews }));
+      }
+      if (initialNoteId) {
+        const target = cachedList.find(n => n.id === initialNoteId);
+        if (target) {
+          setActiveNote(target);
+          onInitialNoteConsumed?.();
+        }
+      } else {
+        const firstVisible = cachedList.find(n => !cachedMeta.notes[n.id]?.archived) || cachedList[0];
+        setActiveNote(prev => (prev && cachedList.some(n => n.id === prev.id) ? prev : firstVisible));
+      }
+      setIsLoading(false);
+    } else {
+      setIsLoading(true);
+      setActiveNote(null);
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOfflineCache(true);
+      setIsLoading(false);
+      return;
+    }
+
     try {
       await flushPendingWidgetNotes();
       const [list, loadedMeta] = await Promise.all([
         getNotesList(token, activeFolderId),
         getNotesWorkspaceMeta(token, activeFolderId),
       ]);
+      setIsOfflineCache(false);
 
       // Hydrate legacy localStorage pins if present
       let legacyPins: string[] = [];
@@ -224,6 +271,9 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
       }
     } catch (e) {
       console.error(e);
+      if (cachedList.length > 0 || loadCachedNotesList(activeFolderId).length > 0) {
+        setIsOfflineCache(true);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -513,8 +563,23 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             {isListExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-            <h3 style={{ margin: 0, fontSize: '1rem' }}>
-              {activeFolderId === personalFolderId ? '個人記事清單' : '共用記事清單'}
+            <h3 style={{ margin: 0, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <span>{activeFolderId === personalFolderId ? '個人記事清單' : '共用記事清單'}</span>
+              {isOfflineCache && (
+                <span style={{
+                  fontSize: '0.68rem',
+                  fontWeight: 600,
+                  padding: '0.1rem 0.42rem',
+                  borderRadius: '999px',
+                  backgroundColor: 'rgba(148, 163, 184, 0.2)',
+                  color: 'var(--text-secondary)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.2rem',
+                }}>
+                  <WifiOff size={11} /> 離線快取
+                </span>
+              )}
             </h3>
           </div>
           <button className="btn btn-primary" style={{ padding: '0.4rem' }} onClick={(e) => { e.stopPropagation(); handleCreate(); }} disabled={isCreating}>

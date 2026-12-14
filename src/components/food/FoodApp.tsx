@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { syncFoodLists } from '../../lib/foodSync';
+import { syncFoodLists, loadCachedFoodLists } from '../../lib/foodSync';
 import type { FoodList, FoodPlace } from '../../lib/foodSync';
-import { MapPin, Utensils, Shuffle, Plus, Upload, Link as LinkIcon, Loader2, Trash2, Map, ChevronDown, ChevronUp, HelpCircle } from 'lucide-react';
+import { MapPin, Utensils, Shuffle, Plus, Upload, Link as LinkIcon, Loader2, Trash2, Map, ChevronDown, ChevronUp, HelpCircle, WifiOff } from 'lucide-react';
 
 export default function FoodApp() {
   const { token, activeFolderId: folderId } = useAuth();
   const [lists, setLists] = useState<FoodList[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isOfflineCache, setIsOfflineCache] = useState(false);
   const [activeListId, setActiveListId] = useState<string | null>(null);
 
   const [selectedListIds, setSelectedListIds] = useState<Set<string>>(new Set());
@@ -26,13 +27,36 @@ export default function FoodApp() {
 
   useEffect(() => {
     if (!token || !folderId) return;
-    setIsLoading(true);
+
+    const cached = loadCachedFoodLists(folderId);
+    if (cached.length > 0) {
+      setLists(cached);
+      setActiveListId(cached[0].id);
+      setSelectedListIds(new Set(cached.map(f => f.id)));
+      setIsLoading(false);
+    } else {
+      setIsLoading(true);
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOfflineCache(true);
+      setIsLoading(false);
+      return;
+    }
+
     syncFoodLists(token, folderId, [])
       .then(fetched => {
+        setIsOfflineCache(false);
         setLists(fetched);
         if (fetched.length > 0) {
           setActiveListId(fetched[0].id);
           setSelectedListIds(new Set(fetched.map(f => f.id)));
+        }
+      })
+      .catch(err => {
+        console.warn('syncFoodLists failed, keeping cached lists:', err);
+        if (cached.length > 0) {
+          setIsOfflineCache(true);
         }
       })
       .finally(() => setIsLoading(false));
@@ -223,8 +247,23 @@ export default function FoodApp() {
   return (
     <div className="food-container">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-        <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
+        <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0, flexWrap: 'wrap' }}>
           <Utensils color="var(--accent-primary)" /> 吃什麼 (美食扭蛋)
+          {isOfflineCache && (
+            <span style={{
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              padding: '0.15rem 0.5rem',
+              borderRadius: '999px',
+              backgroundColor: 'rgba(148, 163, 184, 0.2)',
+              color: 'var(--text-secondary)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+            }}>
+              <WifiOff size={12} /> 離線快取
+            </span>
+          )}
         </h2>
         <button className="btn btn-primary" onClick={() => setIsImportModalOpen(true)}>
           <Plus size={16} /> 新增/匯入清單
