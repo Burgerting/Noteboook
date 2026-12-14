@@ -820,14 +820,44 @@ export default function AccountingApp() {
     }
   };
 
+  const stripTravelNotePrefix = (rawNote: string) => {
+    let s = (rawNote || '').trim();
+    while (true) {
+      const next = s.replace(/^\d{4}-\d{2}\s+[^｜\n]+｜\s*/, '').trim();
+      if (next === s) return next;
+      s = next;
+    }
+  };
+
+  const applyTravelNotePrefix = (rawNote: string, tripTitle: string) => {
+    const shortTitle = (tripTitle || '').replace(/（\d+天）$/, '').trim();
+    const base = stripTravelNotePrefix(rawNote);
+    if (!shortTitle) return base;
+    return base ? `${shortTitle}｜${base}` : shortTitle;
+  };
+
   const handleUpdateRecordTravel = async (
     targetRec: AccountingRecord,
     patch: Partial<Pick<AccountingRecord, 'tripId' | 'tripName' | 'travelSubCategory' | 'tripExcluded'>>
   ) => {
     const ts = Date.now();
-    const updatedRecords = records.map(r =>
-      r.id === targetRec.id ? { ...r, ...patch, timestamp: ts } : r
-    );
+    const updatedRecords = records.map(r => {
+      if (r.id !== targetRec.id) return r;
+      let nextNote = r.note || '';
+      if (patch.tripExcluded) {
+        nextNote = stripTravelNotePrefix(nextNote);
+      } else if (patch.tripId || patch.tripName) {
+        const nextTitle =
+          patch.tripName ||
+          travelTrips.find(t => t.id === (patch.tripId || r.tripId))?.title ||
+          r.tripName ||
+          '';
+        if (nextTitle) {
+          nextNote = applyTravelNotePrefix(nextNote, nextTitle);
+        }
+      }
+      return { ...r, ...patch, note: nextNote, timestamp: ts };
+    });
     setRecords(updatedRecords);
     if (token && folderId) {
       const ym = targetRec.date.substring(0, 7);
