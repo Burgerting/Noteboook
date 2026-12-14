@@ -1,7 +1,32 @@
 import { useMemo, useState } from 'react';
-import { Edit2, Check, X, Plane, Search, Trash2 } from 'lucide-react';
+import { Edit2, Check, X, Plane, Search, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
 import type { AccountingRecord, TravelTripMeta } from '../../lib/accountingSync';
 import { TRAVEL_SUB_CATEGORIES } from '../../lib/accountingSync';
+
+interface ParsedDetailItem {
+  name: string;
+  opt?: string;
+  qty?: number;
+  price?: number;
+}
+
+function parseDetailLineObject(raw: string): ParsedDetailItem | null {
+  const s = (raw || '').trim();
+  if (!s.startsWith('{') || !s.endsWith('}')) return null;
+  try {
+    const obj = JSON.parse(s);
+    if (obj && typeof obj === 'object' && typeof obj.name === 'string') {
+      return obj as ParsedDetailItem;
+    }
+  } catch {
+    // plain text detail line
+  }
+  return null;
+}
+
+function formatShortTripName(title: string): string {
+  return (title || '').replace(/（\d+天）$/, '').trim();
+}
 
 interface TravelLedgerTabProps {
   records: AccountingRecord[];
@@ -47,6 +72,16 @@ export default function TravelLedgerTab({
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const activeTripId = useMemo(() => {
     if (selectedTripId && sortedTrips.some(t => t.id === selectedTripId)) return selectedTripId;
@@ -368,17 +403,39 @@ export default function TravelLedgerTab({
             })}
           </div>
 
-          {/* Search */}
-          <div style={{ position: 'relative', maxWidth: '340px' }}>
-            <Search size={14} color="var(--text-secondary)" style={{ position: 'absolute', left: '0.65rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-            <input
-              type="text"
-              className="input-field"
-              placeholder="搜尋備註、原始分類或成員..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              style={{ padding: '0.42rem 0.65rem 0.42rem 2rem', fontSize: '0.85rem' }}
-            />
+          {/* Search & Expand All Controls */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: '340px' }}>
+              <Search size={14} color="var(--text-secondary)" style={{ position: 'absolute', left: '0.65rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+              <input
+                type="text"
+                className="input-field"
+                placeholder="搜尋備註、明細、原始分類或成員..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                style={{ padding: '0.42rem 0.65rem 0.42rem 2rem', fontSize: '0.85rem' }}
+              />
+            </div>
+            {visibleRecords.length > 0 && (() => {
+              const allExpanded = visibleRecords.every(r => expandedIds.has(r.id));
+              return (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    if (allExpanded) {
+                      setExpandedIds(new Set());
+                    } else {
+                      setExpandedIds(new Set(visibleRecords.map(r => r.id)));
+                    }
+                  }}
+                  style={{ padding: '0.35rem 0.7rem', fontSize: '0.8rem', border: '1px solid var(--border-color)' }}
+                >
+                  {allExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  {allExpanded ? '全部收合' : '全部展開'}
+                </button>
+              );
+            })()}
           </div>
 
           {/* Cross-Month Records List */}
@@ -390,14 +447,21 @@ export default function TravelLedgerTab({
             ) : (
               visibleRecords.map(rec => {
                 const sub = rec.travelSubCategory || '購物伴手禮';
+                const subMeta = SUB_CATEGORY_META[sub] || { icon: '🏷️', color: 'var(--accent-primary)' };
                 const isBusy = busyId === rec.id;
+                const isExpanded = expandedIds.has(rec.id);
+                const details = Array.isArray(rec.details) ? rec.details.filter(Boolean) : [];
+                const noteStr = rec.note || '';
+                const tripTitle = travelTrips.find(t => t.id === rec.tripId)?.title || rec.tripName || activeTrip.title;
+                const shortTripTitle = formatShortTripName(tripTitle);
+
                 return (
                   <div
                     key={rec.id}
                     style={{
                       padding: '0.7rem 0.85rem',
                       borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--border-color)',
+                      border: isExpanded ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
                       backgroundColor: 'var(--bg-subtle)',
                       display: 'flex',
                       flexDirection: 'column',
@@ -405,9 +469,18 @@ export default function TravelLedgerTab({
                       opacity: isBusy ? 0.65 : 1,
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                    <div
+                      onClick={() => toggleExpand(rec.id)}
+                      style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', cursor: 'pointer' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontFamily: 'monospace' }}>{rec.date}</span>
+                        <span style={{ fontSize: '0.72rem', padding: '1px 6px', borderRadius: '4px', backgroundColor: 'var(--accent-soft)', border: '1px solid var(--border-color)', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                          ✈️ {shortTripTitle}
+                        </span>
+                        <span style={{ fontSize: '0.72rem', padding: '1px 6px', borderRadius: '4px', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}>
+                          {subMeta.icon} {sub}
+                        </span>
                         <span style={{ fontSize: '0.72rem', padding: '1px 6px', borderRadius: '4px', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
                           {rec.category}
                         </span>
@@ -417,57 +490,134 @@ export default function TravelLedgerTab({
                           </span>
                         )}
                       </div>
-                      <strong style={{ fontSize: '1rem', color: 'var(--text-primary)' }}>
-                        ${rec.amount.toLocaleString()}
-                      </strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <strong style={{ fontSize: '1rem', color: 'var(--text-primary)' }}>
+                          ${rec.amount.toLocaleString()}
+                        </strong>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={e => {
+                            e.stopPropagation();
+                            toggleExpand(rec.id);
+                          }}
+                          style={{
+                            padding: '1px 6px',
+                            fontSize: '0.72rem',
+                            color: 'var(--accent-primary)',
+                            border: '1px solid var(--border-color)',
+                            borderRadius: '10px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '2px',
+                          }}
+                        >
+                          {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                          {isExpanded ? '收合' : (details.length > 0 ? `明細(${details.length})` : '展開')}
+                        </button>
+                      </div>
                     </div>
 
-                    <div style={{ fontSize: '0.88rem', color: 'var(--text-primary)', wordBreak: 'break-word' }}>
-                      {rec.note || '（無備註）'}
+                    <div
+                      onClick={() => toggleExpand(rec.id)}
+                      title={!isExpanded ? noteStr : undefined}
+                      style={{
+                        fontSize: '0.88rem',
+                        color: 'var(--text-primary)',
+                        cursor: 'pointer',
+                        ...(isExpanded
+                          ? { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.45 }
+                          : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+                      }}
+                    >
+                      {noteStr || '（無備註）'}
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', marginTop: '0.1rem' }}>
-                      <select
-                        className="input-field"
-                        value={sub}
-                        disabled={isBusy}
-                        onChange={e => handleSubCatChange(rec, e.target.value)}
-                        style={{ width: 'auto', padding: '0.2rem 0.45rem', fontSize: '0.76rem' }}
-                        aria-label="調整旅遊子分類"
-                      >
-                        {TRAVEL_SUB_CATEGORIES.map(sc => (
-                          <option key={sc} value={sc}>
-                            {(SUB_CATEGORY_META[sc]?.icon || '') + ' ' + sc}
-                          </option>
-                        ))}
-                      </select>
+                    {isExpanded && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.15rem' }}>
+                        {details.length > 0 && (
+                          <div
+                            style={{
+                              padding: '0.5rem 0.65rem',
+                              backgroundColor: 'var(--bg-secondary)',
+                              borderLeft: '3px solid var(--accent-secondary)',
+                              borderRadius: '0 6px 6px 0',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '0.35rem',
+                              fontSize: '0.78rem',
+                              lineHeight: 1.45,
+                              color: 'var(--text-primary)',
+                              wordBreak: 'break-word',
+                            }}
+                          >
+                            {details.map((line, idx) => {
+                              const parsed = parseDetailLineObject(line);
+                              if (!parsed) {
+                                return <div key={idx}>{line}</div>;
+                              }
+                              return (
+                                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                  <span>
+                                    {parsed.name}
+                                    {parsed.opt ? `（${parsed.opt}）` : ''}
+                                    {parsed.qty && parsed.qty > 1 ? ` ×${parsed.qty}` : ''}
+                                  </span>
+                                  {typeof parsed.price === 'number' && (
+                                    <span style={{ color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+                                      ${parsed.price.toLocaleString()}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
 
-                      <select
-                        className="input-field"
-                        value={rec.tripId || ''}
-                        disabled={isBusy}
-                        onChange={e => handleTripReassign(rec, e.target.value)}
-                        style={{ width: 'auto', maxWidth: '210px', padding: '0.2rem 0.45rem', fontSize: '0.76rem' }}
-                        aria-label="改歸其他趟次"
-                      >
-                        {sortedTrips.map(tr => (
-                          <option key={tr.id} value={tr.id}>
-                            {tr.title}
-                          </option>
-                        ))}
-                      </select>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                          <select
+                            className="input-field"
+                            value={sub}
+                            disabled={isBusy}
+                            onChange={e => handleSubCatChange(rec, e.target.value)}
+                            style={{ width: 'auto', padding: '0.2rem 0.45rem', fontSize: '0.76rem' }}
+                            aria-label="調整旅遊子分類"
+                          >
+                            {TRAVEL_SUB_CATEGORIES.map(sc => (
+                              <option key={sc} value={sc}>
+                                {(SUB_CATEGORY_META[sc]?.icon || '') + ' ' + sc}
+                              </option>
+                            ))}
+                          </select>
 
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={isBusy}
-                        onClick={() => handleExcludeRecord(rec)}
-                        style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem', color: 'var(--danger)', border: '1px solid var(--border-color)' }}
-                        title="移出旅遊帳本（不會刪除原本記帳紀錄）"
-                      >
-                        <Trash2 size={12} /> 移出
-                      </button>
-                    </div>
+                          <select
+                            className="input-field"
+                            value={rec.tripId || ''}
+                            disabled={isBusy}
+                            onChange={e => handleTripReassign(rec, e.target.value)}
+                            style={{ width: 'auto', maxWidth: '220px', padding: '0.2rem 0.45rem', fontSize: '0.76rem' }}
+                            aria-label="改歸其他趟次"
+                          >
+                            {sortedTrips.map(tr => (
+                              <option key={tr.id} value={tr.id}>
+                                {tr.title}
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            disabled={isBusy}
+                            onClick={() => handleExcludeRecord(rec)}
+                            style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem', color: 'var(--danger)', border: '1px solid var(--border-color)' }}
+                            title="移出旅遊帳本（不會刪除原本記帳紀錄）"
+                          >
+                            <Trash2 size={12} /> 移出
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })

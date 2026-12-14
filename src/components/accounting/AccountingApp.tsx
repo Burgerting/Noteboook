@@ -983,7 +983,7 @@ export default function AccountingApp() {
               )}
               {r.tripId && !r.tripExcluded && (
                 <span style={{ flexShrink: 0, color: 'var(--accent-primary)', fontSize: '0.71rem', backgroundColor: 'var(--accent-soft)', border: '1px solid var(--border-color)', padding: '0 5px', borderRadius: '4px' }}>
-                  ✈️ {(travelTrips.find(t => t.id === r.tripId)?.title || r.tripName || '旅遊')} · {r.travelSubCategory || '旅遊'}
+                  ✈️ {(travelTrips.find(t => t.id === r.tripId)?.title || r.tripName || '旅遊').replace(/（\d+天）$/, '').trim()} · {r.travelSubCategory || '旅遊'}
                 </span>
               )}
               {r.receiptFileId && (
