@@ -9,6 +9,7 @@ import {
   DRIVE_PATHS,
 } from './drive';
 import { diff_match_patch } from 'diff-match-patch';
+import { isOfflineCacheEnabled } from './offlineCache';
 
 const dmp = new diff_match_patch();
 
@@ -39,6 +40,7 @@ const NOTES_LIST_CACHE_PREFIX = 'junhouse_notes_list_';
 const NOTE_CONTENT_CACHE_PREFIX = 'junhouse_note_content_';
 
 export function loadCachedNotesMeta(folderId: string): NotesWorkspaceMeta {
+  if (!isOfflineCacheEnabled()) return { notes: {}, trash: [] };
   try {
     const raw = localStorage.getItem(`${NOTES_META_CACHE_PREFIX}${folderId}`);
     if (!raw) return { notes: {}, trash: [] };
@@ -53,6 +55,7 @@ export function loadCachedNotesMeta(folderId: string): NotesWorkspaceMeta {
 }
 
 function saveCachedNotesMeta(folderId: string, meta: NotesWorkspaceMeta) {
+  if (!isOfflineCacheEnabled()) return;
   try {
     localStorage.setItem(`${NOTES_META_CACHE_PREFIX}${folderId}`, JSON.stringify(meta));
   } catch {
@@ -61,6 +64,7 @@ function saveCachedNotesMeta(folderId: string, meta: NotesWorkspaceMeta) {
 }
 
 export function loadCachedNotesList(folderId: string): NoteItem[] {
+  if (!isOfflineCacheEnabled()) return [];
   try {
     const raw = localStorage.getItem(`${NOTES_LIST_CACHE_PREFIX}${folderId}`);
     if (!raw) return [];
@@ -72,6 +76,7 @@ export function loadCachedNotesList(folderId: string): NoteItem[] {
 }
 
 export function saveCachedNotesList(folderId: string, notes: NoteItem[]): void {
+  if (!isOfflineCacheEnabled()) return;
   try {
     localStorage.setItem(`${NOTES_LIST_CACHE_PREFIX}${folderId}`, JSON.stringify(notes));
   } catch {
@@ -80,6 +85,7 @@ export function saveCachedNotesList(folderId: string, notes: NoteItem[]): void {
 }
 
 export function loadCachedNoteContent(fileId: string): string | null {
+  if (!isOfflineCacheEnabled()) return null;
   try {
     return localStorage.getItem(`${NOTE_CONTENT_CACHE_PREFIX}${fileId}`);
   } catch {
@@ -88,6 +94,7 @@ export function loadCachedNoteContent(fileId: string): string | null {
 }
 
 export function saveCachedNoteContent(fileId: string, content: string): void {
+  if (!isOfflineCacheEnabled()) return;
   try {
     localStorage.setItem(`${NOTE_CONTENT_CACHE_PREFIX}${fileId}`, content);
   } catch {

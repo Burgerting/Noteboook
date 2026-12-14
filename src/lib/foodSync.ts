@@ -1,4 +1,5 @@
 import { readFileContent, createFile, updateFile, resolveFileInSubpathOrRoot, DRIVE_PATHS } from './drive';
+import { isOfflineCacheEnabled } from './offlineCache';
 
 export interface FoodPlace {
   id: string;
@@ -19,6 +20,7 @@ const FOOD_LISTS_FILE_NAME = 'syncapp_food_lists.json';
 const FOOD_LISTS_CACHE_PREFIX = 'junhouse_food_lists_';
 
 export function loadCachedFoodLists(folderId: string): FoodList[] {
+  if (!isOfflineCacheEnabled()) return [];
   try {
     const raw = localStorage.getItem(`${FOOD_LISTS_CACHE_PREFIX}${folderId}`);
     if (!raw) return [];
@@ -30,6 +32,7 @@ export function loadCachedFoodLists(folderId: string): FoodList[] {
 }
 
 export function saveCachedFoodLists(folderId: string, lists: FoodList[]): void {
+  if (!isOfflineCacheEnabled()) return;
   try {
     localStorage.setItem(`${FOOD_LISTS_CACHE_PREFIX}${folderId}`, JSON.stringify(lists));
   } catch {

@@ -1,5 +1,6 @@
 import { readFileContent, createFile, updateFile, resolveFileInSubpathOrRoot, DRIVE_PATHS } from './drive';
 import type { TravelExpense } from './travelSync';
+import { isOfflineCacheEnabled } from './offlineCache';
 
 export interface PictureTripMeta {
   title: string;
@@ -87,6 +88,7 @@ const FILE_NAME = 'syncapp_picture_trips.json';
 const cacheKey = (folderId: string) => `pb_trips_cache:${folderId}`;
 
 function readCache(folderId: string): PictureTrip[] | null {
+  if (!isOfflineCacheEnabled()) return null;
   try {
     const raw = localStorage.getItem(cacheKey(folderId));
     if (!raw) return null;
@@ -98,6 +100,7 @@ function readCache(folderId: string): PictureTrip[] | null {
 }
 
 function writeCache(folderId: string, trips: PictureTrip[]): void {
+  if (!isOfflineCacheEnabled()) return;
   try {
     localStorage.setItem(cacheKey(folderId), JSON.stringify(trips));
   } catch {

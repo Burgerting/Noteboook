@@ -7,10 +7,17 @@ import NotesApp from './components/notes/NotesApp';
 import AccountingApp from './components/accounting/AccountingApp';
 import TravelApp from './components/travel/TravelApp';
 import FoodApp from './components/food/FoodApp';
-import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils, Sun, Moon, WifiOff } from 'lucide-react';
+import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils, Sun, Moon, WifiOff, Download, HardDrive } from 'lucide-react';
 import { getOrCreatePersonalFolder } from './lib/drive';
 import FolderSelectModal from './components/FolderSelect';
 import { getPendingWidgetNote, onWidgetOpenNote } from './lib/stickyWidget';
+import {
+  isOfflineCacheEnabled,
+  setOfflineCacheEnabled,
+  getOfflineCacheStats,
+  prefetchAllOfflineData,
+  OFFLINE_SETTING_EVENT,
+} from './lib/offlineCache';
 
 function MainApp() {
   const { 
@@ -37,17 +44,56 @@ function MainApp() {
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
+  const [offlineEnabled, setOfflineEnabled] = useState<boolean>(() => isOfflineCacheEnabled());
+  const [cacheStats, setCacheStats] = useState(() => getOfflineCacheStats());
+  const [isPrefetching, setIsPrefetching] = useState(false);
+  const [prefetchStatus, setPrefetchStatus] = useState('');
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
+    const handleOfflineSetting = () => {
+      setOfflineEnabled(isOfflineCacheEnabled());
+      setCacheStats(getOfflineCacheStats());
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener(OFFLINE_SETTING_EVENT, handleOfflineSetting);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener(OFFLINE_SETTING_EVENT, handleOfflineSetting);
     };
   }, []);
+
+  useEffect(() => {
+    if (isSidebarOpen) {
+      setCacheStats(getOfflineCacheStats());
+    }
+  }, [isSidebarOpen]);
+
+  const handleToggleOffline = (next: boolean) => {
+    setOfflineCacheEnabled(next);
+    setOfflineEnabled(next);
+    setCacheStats(getOfflineCacheStats());
+    setPrefetchStatus(next ? '已開啟離線存取' : '已關閉並清除本機離線快取');
+  };
+
+  const handlePrefetchAll = async () => {
+    if (!token || !activeFolderId || isOffline || isPrefetching) return;
+    setIsPrefetching(true);
+    setPrefetchStatus('準備快取資料...');
+    try {
+      const res = await prefetchAllOfflineData(token, activeFolderId, setPrefetchStatus);
+      setCacheStats(getOfflineCacheStats());
+      setPrefetchStatus(`已快取：記事 ${res.notes} 篇、記帳 ${res.accounting} 筆、行程 ${res.trips} 筆、清單 ${res.food} 份`);
+    } catch (err) {
+      console.error('Prefetch offline data failed:', err);
+      setPrefetchStatus('快取失敗，請確認網路連線後重試');
+    } finally {
+      setIsPrefetching(false);
+    }
+  };
   const [theme, setTheme] = useState<'forest' | 'dark'>(() => {
     try {
       return localStorage.getItem('junhouse_theme') === 'dark' ? 'dark' : 'forest';
@@ -241,6 +287,65 @@ function MainApp() {
             )}
           </div>
         </div>
+
+        {/* Offline Cache Controls */}
+        <div style={{ padding: '0.85rem 1rem', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', fontWeight: 600 }}>
+              <HardDrive size={15} /> 離線存取
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={offlineEnabled}
+              aria-label="切換離線存取功能"
+              onClick={() => handleToggleOffline(!offlineEnabled)}
+              style={{
+                padding: '0.2rem 0.6rem',
+                borderRadius: '999px',
+                border: '1px solid var(--border-color)',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                backgroundColor: offlineEnabled ? 'var(--accent-primary)' : 'var(--bg-subtle)',
+                color: offlineEnabled ? '#fff' : 'var(--text-secondary)',
+              }}
+            >
+              {offlineEnabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          {offlineEnabled && (
+            <>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                本機快取：{Math.round(cacheStats.totalBytes / 1024)} KB
+                {cacheStats.lastPrefetchAt && (
+                  <> · 更新於 {new Date(cacheStats.lastPrefetchAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}</>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={isOffline || isPrefetching || !activeFolderId}
+                onClick={handlePrefetchAll}
+                style={{
+                  padding: '0.4rem 0.6rem',
+                  fontSize: '0.76rem',
+                  border: '1px solid var(--border-color)',
+                  justifyContent: 'center',
+                  width: '100%',
+                }}
+              >
+                {isPrefetching ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                <span>{isPrefetching ? '正在快取...' : '一鍵預載全部資料'}</span>
+              </button>
+            </>
+          )}
+          {prefetchStatus && (
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', lineHeight: 1.35 }}>
+              {prefetchStatus}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Main Area */}
@@ -332,7 +437,11 @@ function MainApp() {
               fontSize: '0.86rem',
             }}>
               <WifiOff size={16} style={{ flexShrink: 0 }} />
-              <span>目前為離線模式：可瀏覽已快取的記事、記帳、旅遊行程與吃什麼清單（連網後自動同步）</span>
+              <span>
+                {offlineEnabled
+                  ? '目前為離線模式：可瀏覽已快取的記事、記帳、旅遊行程與吃什麼清單（連網後自動同步）'
+                  : '目前為離線模式，但您已關閉「離線存取」功能，請連網後或重新開啟離線存取後再使用。'}
+              </span>
             </div>
           )}
           {!isOffline && sessionExpired && (

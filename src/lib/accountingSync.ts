@@ -7,6 +7,7 @@ import {
   DRIVE_PATHS,
 } from './drive';
 import type { DriveFile } from './drive';
+import { isOfflineCacheEnabled } from './offlineCache';
 
 export interface AccountingRecord {
   id: string; // Unique ID, e.g., uuid or timestamp + random
@@ -131,7 +132,7 @@ function getCacheStorageKey(folderId: string): string {
 }
 
 function loadLocalAccountingCache(folderId: string): LocalAccountingCache {
-  if (typeof localStorage === 'undefined' || !folderId) return createEmptyCache();
+  if (!isOfflineCacheEnabled() || typeof localStorage === 'undefined' || !folderId) return createEmptyCache();
   try {
     const raw = localStorage.getItem(getCacheStorageKey(folderId));
     if (!raw) return createEmptyCache();
@@ -149,7 +150,7 @@ function loadLocalAccountingCache(folderId: string): LocalAccountingCache {
 }
 
 function saveLocalAccountingCache(folderId: string, cache: LocalAccountingCache): void {
-  if (typeof localStorage === 'undefined' || !folderId) return;
+  if (!isOfflineCacheEnabled() || typeof localStorage === 'undefined' || !folderId) return;
   try {
     localStorage.setItem(getCacheStorageKey(folderId), JSON.stringify(cache));
   } catch (e) {
