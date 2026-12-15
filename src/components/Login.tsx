@@ -7,10 +7,11 @@ import {
   openAndroidOAuthBrowser,
   startNativePkceOAuth,
 } from '../lib/nativeAuth';
+import { startWebServerLogin } from '../lib/webServerAuth';
 import { LogIn } from 'lucide-react';
 
 export default function Login() {
-  const { setToken } = useAuth();
+  const { setToken, webServerAuthEnabled } = useAuth();
   const [androidNotice, setAndroidNotice] = useState<string | null>(null);
   const isAndroidApp = isAndroidNativeApp();
 
@@ -24,6 +25,11 @@ export default function Login() {
 
   const handleLoginClick = () => {
     if (!isAndroidApp) {
+      if (webServerAuthEnabled) {
+        const hint = localStorage.getItem('google_login_hint') || undefined;
+        startWebServerLogin(hint);
+        return;
+      }
       login();
       return;
     }

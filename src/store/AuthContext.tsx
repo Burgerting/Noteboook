@@ -16,6 +16,17 @@ import {
   type NativeOAuthCallbackPayload,
 } from '../lib/nativeAuth';
 import { syncQuickAccountingAuth } from '../lib/quickAccountingWidget';
+import {
+  checkWebServerAuthStatus,
+  isWebServerAuthEnabled,
+  logoutWebServerAuth,
+  refreshWebServerToken,
+  startWebServerLogin,
+} from '../lib/webServerAuth';
+import {
+  loadSharedFoldersFromDrive,
+  saveSharedFoldersToDrive,
+} from '../lib/driveSettings';
 
 export const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
@@ -42,6 +53,7 @@ interface AuthContextType {
   sharedFolders: SharedFolder[];
   activeFolderId: string | null; // Currently selected notebook
   sessionExpired: boolean;
+  webServerAuthEnabled: boolean;
 
   setToken: (token: string | null, expiresInSec?: number) => void;
   setPersonalFolderId: (id: string | null) => void;
@@ -89,11 +101,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [webServerAuthEnabled, setWebServerAuthEnabled] = useState(false);
 
   const tokenRef = useRef<string | null>(token);
   tokenRef.current = token;
   const userInfoRef = useRef<UserInfo | null>(userInfo);
   userInfoRef.current = userInfo;
+  const personalFolderIdRef = useRef<string | null>(personalFolderId);
+  personalFolderIdRef.current = personalFolderId;
+  const syncedCloudSettingsForRef = useRef<string | null>(null);
 
   const setToken = useCallback((newToken: string | null, expiresInSec?: number) => {
     setTokenState(newToken);
@@ -196,8 +212,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionExpired(true);
       return null;
     }
+    if (isWebServerAuthEnabled()) {
+      const res = await refreshWebServerToken();
+      if (res && res.accessToken) {
+        setToken(res.accessToken, res.expiresIn || 3600);
+        return res.accessToken;
+      }
+      setSessionExpired(true);
+      return null;
+    }
     return requestAccessToken('');
   }, [requestAccessToken, setToken]);
+
+  // Probe Netlify server-side OAuth status on web & auto-restore session from HttpOnly cookie
+  useEffect(() => {
+    if (isAndroidNativeApp()) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    let cancelled = false;
+    checkWebServerAuthStatus().then(async (status) => {
+      if (cancelled || !status.enabled) return;
+      setWebServerAuthEnabled(true);
+
+      const hash = typeof window !== 'undefined' ? window.location.hash : '';
+      const cameFromCallback = hash.includes('web_auth=ok');
+      if (hash.includes('web_auth=')) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+
+      if (cameFromCallback || (!tokenRef.current && status.hasSession)) {
+        const refreshed = await refreshWebServerToken();
+        if (!cancelled && refreshed && refreshed.accessToken) {
+          setToken(refreshed.accessToken, refreshed.expiresIn || 3600);
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [setToken]);
 
   const pendingNativeAuthResolversRef = useRef<Array<(token: string | null) => void>>([]);
 
@@ -245,8 +299,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [setToken]);
 
-  const reauthenticate = useCallback(() => {
+  const reauthenticate = useCallback(async (): Promise<string | null> => {
     if (!isAndroidNativeApp()) {
+      if (isWebServerAuthEnabled()) {
+        const refreshed = await refreshWebServerToken();
+        if (refreshed && refreshed.accessToken) {
+          setToken(refreshed.accessToken, refreshed.expiresIn || 3600);
+          return refreshed.accessToken;
+        }
+        const hint = userInfoRef.current?.email || localStorage.getItem('google_login_hint') || undefined;
+        startWebServerLogin(hint);
+        return null;
+      }
       return requestAccessToken('select_account');
     }
     return new Promise<string | null>((resolve) => {
@@ -280,7 +344,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           finish(null);
         });
     });
-  }, [requestAccessToken]);
+  }, [requestAccessToken, setToken]);
 
   // Register synchronously during render so child useEffects (e.g. AccountingApp mount) already have a live refresher
   const refreshFnRef = useRef(refreshTokenSilently);
@@ -324,6 +388,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshTokenSilently]);
 
+  // Sync sharedFolders from/to personal Google Drive so iOS cache eviction never loses folder selections
+  useEffect(() => {
+    if (!token || token === 'mock-token' || !personalFolderId) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (syncedCloudSettingsForRef.current === personalFolderId) return;
+    syncedCloudSettingsForRef.current = personalFolderId;
+
+    let cancelled = false;
+    loadSharedFoldersFromDrive(token, personalFolderId).then((cloudFolders) => {
+      if (cancelled) return;
+      if (cloudFolders && cloudFolders.length > 0) {
+        setSharedFoldersState(prev => {
+          const merged = [...prev];
+          let changed = false;
+          for (const cf of cloudFolders) {
+            if (!merged.some(f => f.id === cf.id)) {
+              merged.push(cf);
+              changed = true;
+            }
+          }
+          if (changed) {
+            localStorage.setItem('shared_folders', JSON.stringify(merged));
+            return merged;
+          }
+          return prev;
+        });
+      } else {
+        const currentLocal = (() => {
+          try {
+            return JSON.parse(localStorage.getItem('shared_folders') || '[]') as SharedFolder[];
+          } catch {
+            return [];
+          }
+        })();
+        if (currentLocal.length > 0) {
+          saveSharedFoldersToDrive(token, personalFolderId, currentLocal);
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, personalFolderId]);
+
   const setPersonalFolderId = (id: string | null) => {
     setPersonalFolderIdState(id);
     if (id) {
@@ -348,6 +457,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (prev.find(f => f.id === id)) return prev;
       const newList = [...prev, { id, originalName }];
       localStorage.setItem('shared_folders', JSON.stringify(newList));
+      if (tokenRef.current && personalFolderIdRef.current) {
+        saveSharedFoldersToDrive(tokenRef.current, personalFolderIdRef.current, newList);
+      }
       return newList;
     });
     setActiveFolderId(id);
@@ -357,6 +469,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSharedFoldersState(prev => {
       const newList = prev.map(f => f.id === id ? { ...f, customName: newName } : f);
       localStorage.setItem('shared_folders', JSON.stringify(newList));
+      if (tokenRef.current && personalFolderIdRef.current) {
+        saveSharedFoldersToDrive(tokenRef.current, personalFolderIdRef.current, newList);
+      }
       return newList;
     });
   };
@@ -365,6 +480,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSharedFoldersState(prev => {
       const newList = prev.filter(f => f.id !== id);
       localStorage.setItem('shared_folders', JSON.stringify(newList));
+      if (tokenRef.current && personalFolderIdRef.current) {
+        saveSharedFoldersToDrive(tokenRef.current, personalFolderIdRef.current, newList);
+      }
       return newList;
     });
     if (activeFolderId === id) {
@@ -375,6 +493,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = () => {
     googleLogout();
     clearNativeTokens();
+    if (!isAndroidNativeApp() && isWebServerAuthEnabled()) {
+      logoutWebServerAuth();
+    }
+    syncedCloudSettingsForRef.current = null;
     setToken(null);
     setPersonalFolderId(null);
     setActiveFolderId(null);
@@ -394,6 +516,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sharedFolders,
       activeFolderId,
       sessionExpired,
+      webServerAuthEnabled,
       setToken,
       setPersonalFolderId,
       setActiveFolderId,

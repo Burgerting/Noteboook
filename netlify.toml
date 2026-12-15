@@ -7,6 +7,10 @@
 [build.environment]
   PUPPETEER_SKIP_DOWNLOAD = "true"
 
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
