@@ -54,6 +54,7 @@ interface AuthContextType {
   activeFolderId: string | null; // Currently selected notebook
   sessionExpired: boolean;
   webServerAuthEnabled: boolean;
+  authError: string | null;
 
   setToken: (token: string | null, expiresInSec?: number) => void;
   setPersonalFolderId: (id: string | null) => void;
@@ -102,6 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
   const [sessionExpired, setSessionExpired] = useState(false);
   const [webServerAuthEnabled, setWebServerAuthEnabled] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const tokenRef = useRef<string | null>(token);
   tokenRef.current = token;
@@ -116,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     tokenRef.current = newToken;
     if (newToken) {
       setSessionExpired(false);
+      setAuthError(null);
       localStorage.setItem('google_token', newToken);
       const ttlMs = Math.max(60, (expiresInSec || 3600) - 180) * 1000;
       const expiresAt = Date.now() + ttlMs;
@@ -236,6 +239,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const hash = typeof window !== 'undefined' ? window.location.hash : '';
       const cameFromCallback = hash.includes('web_auth=ok');
+      if (hash.includes('web_auth=error')) {
+        const params = new URLSearchParams(hash.replace(/^#/, ''));
+        const reason = params.get('reason') || 'unknown';
+        setAuthError(`長效登入失敗（代碼：${reason}），請重試或改用下方備援登入。`);
+      }
       if (hash.includes('web_auth=')) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
@@ -244,6 +252,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const refreshed = await refreshWebServerToken();
         if (!cancelled && refreshed && refreshed.accessToken) {
           setToken(refreshed.accessToken, refreshed.expiresIn || 3600);
+        } else if (!cancelled && cameFromCallback) {
+          setAuthError('授權回呼成功但換取登入憑證失敗，請再試一次或改用備援登入。');
         }
       }
     });
@@ -517,6 +527,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       activeFolderId,
       sessionExpired,
       webServerAuthEnabled,
+      authError,
       setToken,
       setPersonalFolderId,
       setActiveFolderId,

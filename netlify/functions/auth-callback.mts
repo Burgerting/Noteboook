@@ -2,11 +2,11 @@ import type { Config, Context } from "@netlify/functions";
 import {
   REFRESH_COOKIE_MAX_AGE,
   REFRESH_COOKIE_NAME,
-  STATE_COOKIE_NAME,
   encryptToken,
   getOAuthEnvConfig,
   getOrigin,
   setCookieOptions,
+  verifySignedState,
 } from "./_authCrypto.mts";
 
 export default async (req: Request, context: Context) => {
@@ -24,10 +24,8 @@ export default async (req: Request, context: Context) => {
 
   const code = reqUrl.searchParams.get("code") || "";
   const state = reqUrl.searchParams.get("state") || "";
-  const savedState = context.cookies.get(STATE_COOKIE_NAME) || "";
-  context.cookies.delete({ name: STATE_COOKIE_NAME, path: "/" });
 
-  if (!code || !state || !savedState || state !== savedState) {
+  if (!code || !state || !verifySignedState(state, cfg.cookieKey)) {
     return Response.redirect(`${origin}/#web_auth=error&reason=invalid_state`, 302);
   }
 
@@ -45,7 +43,17 @@ export default async (req: Request, context: Context) => {
   });
 
   if (!tokenRes.ok) {
-    return Response.redirect(`${origin}/#web_auth=error&reason=token_exchange_failed`, 302);
+    let errCode = String(tokenRes.status);
+    try {
+      const errJson = (await tokenRes.json()) as { error?: string };
+      if (errJson?.error) errCode = errJson.error;
+    } catch {
+      // ignore parse errors
+    }
+    return Response.redirect(
+      `${origin}/#web_auth=error&reason=${encodeURIComponent(`token_exchange_failed_${errCode}`)}`,
+      302
+    );
   }
 
   const tokenData = (await tokenRes.json()) as {
@@ -57,7 +65,6 @@ export default async (req: Request, context: Context) => {
     return Response.redirect(`${origin}/#web_auth=error&reason=missing_access_token`, 302);
   }
 
-  // Optional allowlist check
   if (cfg.allowedEmails.length > 0) {
     const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
       headers: { Authorization: `Bearer ${tokenData.access_token}` },

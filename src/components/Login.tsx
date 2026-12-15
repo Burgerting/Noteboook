@@ -11,8 +11,9 @@ import { startWebServerLogin } from '../lib/webServerAuth';
 import { LogIn } from 'lucide-react';
 
 export default function Login() {
-  const { setToken, webServerAuthEnabled } = useAuth();
+  const { setToken, webServerAuthEnabled, authError } = useAuth();
   const [androidNotice, setAndroidNotice] = useState<string | null>(null);
+  const [webLoading, setWebLoading] = useState(false);
   const isAndroidApp = isAndroidNativeApp();
 
   const login = useGoogleLogin({
@@ -26,8 +27,9 @@ export default function Login() {
   const handleLoginClick = () => {
     if (!isAndroidApp) {
       if (webServerAuthEnabled) {
+        setWebLoading(true);
         const hint = localStorage.getItem('google_login_hint') || undefined;
-        startWebServerLogin(hint);
+        startWebServerLogin(hint).finally(() => setWebLoading(false));
         return;
       }
       login();
@@ -54,10 +56,38 @@ export default function Login() {
       <h1 style={{ marginBottom: '1rem' }}>JunHouse</h1>
       <p style={{ marginBottom: '2rem' }}>登入您的 Google 帳戶，安全地同步您的記事與記帳資料。</p>
       
-      <button className="btn btn-primary" onClick={handleLoginClick} style={{ width: '100%', padding: '0.75rem' }}>
+      <button className="btn btn-primary" onClick={handleLoginClick} disabled={webLoading} style={{ width: '100%', padding: '0.75rem' }}>
         <LogIn size={20} />
-        使用 Google 帳號登入
+        {webLoading ? '正在前往 Google 登入...' : '使用 Google 帳號登入'}
       </button>
+
+      {!isAndroidApp && webServerAuthEnabled && (
+        <button
+          className="btn btn-ghost"
+          onClick={() => login()}
+          style={{ width: '100%', padding: '0.65rem', marginTop: '0.6rem', fontSize: '0.88rem' }}
+        >
+          備援：使用傳統 Google 登入
+        </button>
+      )}
+
+      {authError && (
+        <div
+          style={{
+            marginTop: '1rem',
+            padding: '0.75rem',
+            borderRadius: '8px',
+            background: 'rgba(220, 38, 38, 0.12)',
+            border: '1px solid rgba(220, 38, 38, 0.35)',
+            color: '#f87171',
+            fontSize: '0.84rem',
+            lineHeight: 1.5,
+            textAlign: 'left',
+          }}
+        >
+          {authError}
+        </div>
+      )}
 
       {androidNotice && (
         <p style={{ marginTop: '1rem', fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>

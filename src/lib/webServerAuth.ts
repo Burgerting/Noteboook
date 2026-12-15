@@ -41,12 +41,30 @@ export async function checkWebServerAuthStatus(): Promise<WebServerAuthStatus> {
   }
 }
 
-export function startWebServerLogin(hint?: string): void {
-  const url = new URL('/api/auth/login', window.location.origin);
+export async function startWebServerLogin(hint?: string): Promise<void> {
+  const apiUrl = new URL('/api/auth/login', window.location.origin);
+  apiUrl.searchParams.set('mode', 'json');
   if (hint && hint.trim()) {
-    url.searchParams.set('hint', hint.trim());
+    apiUrl.searchParams.set('hint', hint.trim());
   }
-  window.location.assign(url.toString());
+  try {
+    const res = await fetch(apiUrl.toString(), {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { url?: string };
+      if (data?.url) {
+        window.location.assign(data.url);
+        return;
+      }
+    }
+  } catch {
+    // fallback below
+  }
+  apiUrl.searchParams.delete('mode');
+  window.location.assign(apiUrl.toString());
 }
 
 export async function refreshWebServerToken(): Promise<{
