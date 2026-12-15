@@ -7,7 +7,8 @@ import NotesApp from './components/notes/NotesApp';
 import AccountingApp from './components/accounting/AccountingApp';
 import TravelApp from './components/travel/TravelApp';
 import FoodApp from './components/food/FoodApp';
-import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils, Sun, Moon, WifiOff, Download, HardDrive } from 'lucide-react';
+import ToolsApp from './components/tools/ToolsApp';
+import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils, Wrench, Sun, Moon, WifiOff, Download, HardDrive } from 'lucide-react';
 import { getOrCreatePersonalFolder } from './lib/drive';
 import FolderSelectModal from './components/FolderSelect';
 import { getPendingWidgetNote, onWidgetOpenNote } from './lib/stickyWidget';
@@ -38,7 +39,7 @@ function MainApp() {
   const location = useLocation();
   const navigate = useNavigate();
   
-  const activeApp = location.pathname.startsWith('/accounting') ? 'accounting' : location.pathname.startsWith('/travel') ? 'travel' : location.pathname.startsWith('/food') ? 'food' : 'notes';
+  const activeApp = location.pathname.startsWith('/accounting') ? 'accounting' : location.pathname.startsWith('/travel') ? 'travel' : location.pathname.startsWith('/food') ? 'food' : location.pathname.startsWith('/tools') ? 'tools' : 'notes';
   const [isInitializing, setIsInitializing] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
@@ -403,6 +404,12 @@ function MainApp() {
             >
               <Utensils size={18} /> 吃什麼
             </button>
+            <button 
+              className={`nav-tab ${activeApp === 'tools' ? 'active' : ''}`}
+              onClick={() => { navigate('/tools'); closeSidebar(); }}
+            >
+              <Wrench size={18} /> 工具箱
+            </button>
           </div>
           <div className="top-navbar-logout-desktop" style={{ alignItems: 'center', gap: '0.35rem', padding: 0 }}>
             <button
@@ -474,6 +481,8 @@ function MainApp() {
             <AccountingApp key={activeFolderId} />
           ) : activeApp === 'food' ? (
             <FoodApp key={activeFolderId} />
+          ) : activeApp === 'tools' ? (
+            <ToolsApp />
           ) : (
             <TravelApp key={activeFolderId} />
           )}
