@@ -5,7 +5,7 @@ import {
   evaluateTableGrid,
   serializeMarkdownTable,
 } from '../../lib/markdownTable';
-import { Plus, Trash2, X, Table as TableIcon, Sigma } from 'lucide-react';
+import { Plus, Trash2, X, Table as TableIcon } from 'lucide-react';
 
 interface TableEditorModalProps {
   initialTable: ParsedMarkdownTable;
@@ -81,37 +81,64 @@ export default function TableEditorModal({
     setRows((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const handleQuickSum = () => {
-    if (focusedCell) {
-      const colLetter = colIndexToLetters(focusedCell.col);
-      if (focusedCell.row === 0) {
-        const lastExcelRow = Math.max(2, rows.length + 1);
-        handleHeaderChange(focusedCell.col, `=SUM(${colLetter}2:${colLetter}${lastExcelRow})`);
+  const formulaPresets = useMemo(() => {
+    const targetColIdx = focusedCell ? focusedCell.col : colCount >= 2 ? 1 : 0;
+    const colLetter = colIndexToLetters(targetColIdx);
+    const lastExcelRow = Math.max(2, rows.length + 1);
+
+    let rangeStart = 2;
+    let rangeEnd = lastExcelRow;
+    if (focusedCell && focusedCell.row > 0) {
+      if (focusedCell.row === 1) {
+        rangeStart = 3;
+        rangeEnd = Math.max(3, lastExcelRow);
       } else {
-        const endExcelRow = Math.max(2, focusedCell.row);
-        if (focusedCell.row === 1) {
-          handleCellChange(0, focusedCell.col, `=SUM(${colLetter}3:${colLetter}${rows.length + 1})`);
-        } else {
-          handleCellChange(
-            focusedCell.row - 1,
-            focusedCell.col,
-            `=SUM(${colLetter}2:${colLetter}${endExcelRow})`
-          );
-        }
+        rangeStart = 2;
+        rangeEnd = Math.max(2, focusedCell.row);
+      }
+    }
+    const range = `${colLetter}${rangeStart}:${colLetter}${rangeEnd}`;
+    const rA = focusedCell && focusedCell.row === 1 ? 3 : 2;
+    const rB = rA + 1;
+
+    const totalTablesCount = allTables?.length ?? 1;
+    const crossA = totalTablesCount >= 3 ? 'T2' : 'T1';
+    const crossB = totalTablesCount >= 3 ? 'T3' : totalTablesCount >= 2 ? 'T2' : 'T1';
+
+    return [
+      { id: 'SUM', rowLabel: '合計', label: `Σ 加總：=SUM(${range})`, formula: `=SUM(${range})` },
+      { id: 'AVERAGE', rowLabel: '平均', label: `平均：=AVERAGE(${range})`, formula: `=AVERAGE(${range})` },
+      { id: 'MAX', rowLabel: '最大值', label: `最大值：=MAX(${range})`, formula: `=MAX(${range})` },
+      { id: 'MIN', rowLabel: '最小值', label: `最小值：=MIN(${range})`, formula: `=MIN(${range})` },
+      { id: 'COUNT', rowLabel: '計數', label: `計數：=COUNT(${range})`, formula: `=COUNT(${range})` },
+      { id: 'ROUND', rowLabel: '四捨五入', label: `四捨五入：=ROUND(SUM(${range}), 2)`, formula: `=ROUND(SUM(${range}), 2)` },
+      { id: 'ADD', rowLabel: '相加', label: `兩格相加：=${colLetter}${rA}+${colLetter}${rB}`, formula: `=${colLetter}${rA}+${colLetter}${rB}` },
+      { id: 'SUB', rowLabel: '相減', label: `兩格相減：=${colLetter}${rA}-${colLetter}${rB}`, formula: `=${colLetter}${rA}-${colLetter}${rB}` },
+      { id: 'MUL', rowLabel: '乘法', label: `乘法：=${colLetter}${rA}*2`, formula: `=${colLetter}${rA}*2` },
+      { id: 'DIV', rowLabel: '除法', label: `除法：=${colLetter}${rA}/2`, formula: `=${colLetter}${rA}/2` },
+      { id: 'CROSS_ADD', rowLabel: '跨表加總', label: `跨表相加：=${crossA}!${colLetter}1+${crossB}!${colLetter}1`, formula: `=${crossA}!${colLetter}1+${crossB}!${colLetter}1` },
+      { id: 'CROSS_SUB', rowLabel: '跨表差額', label: `跨表相減：=${crossA}!${colLetter}1-${crossB}!${colLetter}1`, formula: `=${crossA}!${colLetter}1-${crossB}!${colLetter}1` },
+    ];
+  }, [focusedCell, colCount, rows.length, allTables]);
+
+  const handleSelectFormulaPreset = (presetId: string) => {
+    const preset = formulaPresets.find((p) => p.id === presetId);
+    if (!preset) return;
+
+    if (focusedCell) {
+      if (focusedCell.row === 0) {
+        handleHeaderChange(focusedCell.col, preset.formula);
+      } else {
+        handleCellChange(focusedCell.row - 1, focusedCell.col, preset.formula);
       }
       return;
     }
 
-    // No cell focused: append a summary row at the bottom
-    const lastExcelRow = rows.length + 1;
+    const targetColIdx = colCount >= 2 ? 1 : 0;
     const summaryRow = headers.map((_, cIdx) => {
-      if (cIdx === 0) return '合計';
-      const colLetter = colIndexToLetters(cIdx);
-      const hasNumeric = rows.some((r) => {
-        const cleaned = (r[cIdx] || '').trim().replace(/^(?:NT\$|US\$|\$|￥|¥)\s*/i, '').replace(/,/g, '');
-        return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(cleaned);
-      });
-      return hasNumeric ? `=SUM(${colLetter}2:${colLetter}${lastExcelRow})` : '';
+      if (cIdx === 0 && targetColIdx !== 0) return preset.rowLabel;
+      if (cIdx === targetColIdx) return preset.formula;
+      return '';
     });
     setRows((prev) => [...prev, summaryRow]);
   };
@@ -222,19 +249,39 @@ export default function TableEditorModal({
           >
             <Trash2 size={13} /> 刪除末列
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ padding: '0.28rem 0.6rem', fontSize: '0.78rem' }}
-            onClick={handleQuickSum}
-            title={
-              focusedCell
-                ? `將 =SUM(...) 填入選取格 ${colIndexToLetters(focusedCell.col)}${focusedCell.row + 1}`
-                : '在最末列自動新增合計列'
-            }
-          >
-            <Sigma size={13} /> 加總此欄 (=SUM)
-          </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginLeft: 'auto', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+              {focusedCell
+                ? `選取格：${colIndexToLetters(focusedCell.col)}${focusedCell.row + 1}`
+                : '未選格（將於末列新增）'}
+            </span>
+            <select
+              className="input-field"
+              aria-label="快捷公式選單"
+              value=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  handleSelectFormulaPreset(e.target.value);
+                }
+              }}
+              style={{
+                width: 'auto',
+                minWidth: '215px',
+                padding: '0.28rem 0.55rem',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                borderColor: 'var(--accent-primary)',
+              }}
+            >
+              <option value="">fx 插入快捷公式...</option>
+              {formulaPresets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Formula Hint Strip */}
@@ -247,7 +294,7 @@ export default function TableEditorModal({
             background: 'var(--accent-soft)',
           }}
         >
-          支援 Excel 公式：<code>=SUM(B2:B5)</code>、<code>=AVERAGE(B2:B5)</code>、<code>=B2+B3</code>、<code>=B2*7</code>、跨表 <code>=T2!B1-T3!B1</code>（目前為 <strong>T{currentTableIndex + 1}</strong>）
+          點選任意儲存格後從右上方「<strong>fx 插入快捷公式</strong>」下拉帶入，也可手動輸入（如 <code>=SUM(B2:B5)</code>、<code>=T2!B1-T3!B1</code>），目前為 <strong>T{currentTableIndex + 1}</strong>。
         </div>
 
         {/* Scrollable Grid */}
@@ -262,9 +309,10 @@ export default function TableEditorModal({
         >
           <table
             style={{
-              width: '100%',
+              width: `${86 + colCount * 170}px`,
+              minWidth: '100%',
+              tableLayout: 'fixed',
               borderCollapse: 'collapse',
-              minWidth: `${Math.max(440, colCount * 155 + 90)}px`,
             }}
           >
             <thead>
@@ -291,6 +339,7 @@ export default function TableEditorModal({
                     <th
                       key={`h-${cIdx}`}
                       style={{
+                        width: '170px',
                         padding: '0.4rem',
                         borderBottom: '1px solid var(--border-color)',
                         borderRight: '1px solid var(--border-color)',
@@ -368,6 +417,7 @@ export default function TableEditorModal({
                   <tr key={`r-${rIdx}`}>
                     <td
                       style={{
+                        width: '86px',
                         padding: '0.35rem',
                         borderBottom: '1px solid var(--border-color)',
                         borderRight: '1px solid var(--border-color)',
@@ -410,6 +460,7 @@ export default function TableEditorModal({
                         <td
                           key={`c-${rIdx}-${cIdx}`}
                           style={{
+                            width: '170px',
                             padding: '0.35rem',
                             borderBottom: '1px solid var(--border-color)',
                             borderRight: '1px solid var(--border-color)',

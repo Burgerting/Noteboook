@@ -746,6 +746,7 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
   li { margin-bottom: 4px; }
   table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     margin: 12px 0 18px;
     font-size: 13px;
@@ -754,7 +755,9 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
     border: 1px solid #cbd5e1;
     padding: 7px 10px;
     text-align: left;
-    vertical-align: top;
+    vertical-align: middle;
+    word-break: break-word;
+    overflow-wrap: anywhere;
   }
   th {
     background-color: #f1f5f9;

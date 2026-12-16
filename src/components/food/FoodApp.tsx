@@ -4,6 +4,112 @@ import { syncFoodLists, loadCachedFoodLists } from '../../lib/foodSync';
 import type { FoodList, FoodPlace } from '../../lib/foodSync';
 import { MapPin, Utensils, Shuffle, Plus, Upload, Link as LinkIcon, Loader2, Trash2, Map, ChevronDown, ChevronUp, HelpCircle, WifiOff } from 'lucide-react';
 
+function deduplicateNames(names: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of names) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('http')) continue;
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      result.push(trimmed);
+    }
+  }
+  return result;
+}
+
+function splitPlaceItems(raw: string): string[] {
+  return deduplicateNames(
+    raw
+      .split(/[\n,，、;；]+/)
+      .map((s) => s.trim())
+  );
+}
+
+function parseFoodFileContent(fileName: string, text: string): string[] {
+  const lower = fileName.toLowerCase();
+  const cleanText = text.replace(/^\uFEFF/, '');
+  const places: string[] = [];
+
+  if (lower.endsWith('.json')) {
+    try {
+      const data = JSON.parse(cleanText);
+      if (data?.features && Array.isArray(data.features)) {
+        data.features.forEach((feature: any) => {
+          const title = feature?.properties?.Title || feature?.properties?.name;
+          if (typeof title === 'string') places.push(title);
+        });
+      } else if (Array.isArray(data)) {
+        data.forEach((item: any) => {
+          if (typeof item === 'string') {
+            places.push(item);
+          } else if (item && typeof item === 'object') {
+            const title = item.Title || item.title || item.name || item.Name;
+            if (typeof title === 'string') places.push(title);
+          }
+        });
+      }
+    } catch (err) {
+      console.error('Failed to parse JSON', err);
+    }
+    return deduplicateNames(places);
+  }
+
+  if (lower.endsWith('.txt')) {
+    return splitPlaceItems(cleanText);
+  }
+
+  // CSV parsing (skip header row if it's Title / Name / 名稱 / 標題)
+  const lines = cleanText.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    let title = '';
+    if (line.startsWith('"')) {
+      const endQuote = line.indexOf('"', 1);
+      if (endQuote !== -1) {
+        title = line.substring(1, endQuote);
+      }
+    } else {
+      title = line.split(',')[0].trim();
+    }
+    if (i === 0 && /^(title|name|名稱|標題)$/i.test(title)) {
+      continue;
+    }
+    if (title) places.push(title);
+  }
+  return deduplicateNames(places);
+}
+
+function parseMultiListSections(rawText: string): Array<{ name: string; places: string[] }> | null {
+  const lines = rawText.split(/\r?\n/);
+  const sections: Array<{ name: string; places: string[] }> = [];
+  let current: { name: string; lines: string[] } | null = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const hashHeader = trimmed.match(/^#\s+(.+)$/);
+    const bracketHeader = trimmed.match(/^【([^】]+)】$/);
+    const headerTitle = hashHeader?.[1]?.trim() || bracketHeader?.[1]?.trim();
+    if (headerTitle) {
+      if (current) {
+        const parsed = splitPlaceItems(current.lines.join('\n'));
+        if (parsed.length > 0) sections.push({ name: current.name, places: parsed });
+      }
+      current = { name: headerTitle, lines: [] };
+    } else if (current && trimmed) {
+      current.lines.push(trimmed);
+    }
+  }
+
+  if (current) {
+    const parsed = splitPlaceItems(current.lines.join('\n'));
+    if (parsed.length > 0) sections.push({ name: current.name, places: parsed });
+  }
+
+  return sections.length >= 2 ? sections : null;
+}
+
 export default function FoodApp() {
   const { token, activeFolderId: folderId } = useAuth();
   const [lists, setLists] = useState<FoodList[]>([]);
@@ -22,6 +128,8 @@ export default function FoodApp() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importName, setImportName] = useState('新餐廳清單');
+  const [importTargetListId, setImportTargetListId] = useState('');
+  const [batchPendingLists, setBatchPendingLists] = useState<Array<{ name: string; places: string[] }>>([]);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -71,18 +179,95 @@ export default function FoodApp() {
     }
   };
 
+  const closeImportModal = () => {
+    setIsImportModalOpen(false);
+    setImportText('');
+    setImportName('新餐廳清單');
+    setImportTargetListId('');
+    setBatchPendingLists([]);
+  };
+
+  const handleBatchImportPendingLists = async () => {
+    if (batchPendingLists.length === 0) return;
+    const now = Date.now();
+    const created: FoodList[] = batchPendingLists.map((item, idx) => ({
+      id: crypto.randomUUID(),
+      name: item.name || `匯入清單 ${idx + 1}`,
+      places: item.places.map((name) => ({ id: crypto.randomUUID(), name })),
+      timestamp: now + idx,
+    }));
+    await saveLists([...created, ...lists]);
+    setSelectedListIds((prev) => {
+      const next = new Set(prev);
+      created.forEach((c) => next.add(c.id));
+      return next;
+    });
+    setActiveListId(created[0].id);
+    closeImportModal();
+  };
+
   const handleCreateList = async () => {
-    const places: FoodPlace[] = importText
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line.length > 0)
-      .map(name => ({ id: crypto.randomUUID(), name }));
-    
-    if (places.length === 0) {
+    if (batchPendingLists.length > 0) {
+      await handleBatchImportPendingLists();
+      return;
+    }
+
+    // Multi-list text batch mode when using "# 清單名" or "【清單名】" sections
+    if (!importTargetListId) {
+      const multiSections = parseMultiListSections(importText);
+      if (multiSections) {
+        const now = Date.now();
+        const created: FoodList[] = multiSections.map((sec, idx) => ({
+          id: crypto.randomUUID(),
+          name: sec.name,
+          places: sec.places.map((name) => ({ id: crypto.randomUUID(), name })),
+          timestamp: now + idx,
+        }));
+        await saveLists([...created, ...lists]);
+        setSelectedListIds((prev) => {
+          const next = new Set(prev);
+          created.forEach((c) => next.add(c.id));
+          return next;
+        });
+        setActiveListId(created[0].id);
+        closeImportModal();
+        return;
+      }
+    }
+
+    const parsedNames = splitPlaceItems(importText);
+    if (parsedNames.length === 0) {
       alert('請至少輸入一家餐廳！');
       return;
     }
 
+    if (importTargetListId) {
+      const target = lists.find((l) => l.id === importTargetListId && !l.isDeleted);
+      if (target) {
+        const existingNames = new Set(target.places.map((p) => p.name.trim()));
+        const addedPlaces: FoodPlace[] = parsedNames
+          .filter((name) => !existingNames.has(name))
+          .map((name) => ({ id: crypto.randomUUID(), name }));
+
+        if (addedPlaces.length === 0) {
+          alert('這批餐廳都已經在該清單中囉！');
+          return;
+        }
+
+        const updatedLists = lists.map((l) =>
+          l.id === target.id
+            ? { ...l, places: [...l.places, ...addedPlaces], timestamp: Date.now() }
+            : l
+        );
+        await saveLists(updatedLists);
+        setSelectedListIds((prev) => new Set(prev).add(target.id));
+        setActiveListId(target.id);
+        closeImportModal();
+        return;
+      }
+    }
+
+    const places: FoodPlace[] = parsedNames.map((name) => ({ id: crypto.randomUUID(), name }));
     const newList: FoodList = {
       id: crypto.randomUUID(),
       name: importName || '新餐廳清單',
@@ -93,65 +278,41 @@ export default function FoodApp() {
     await saveLists([newList, ...lists]);
     setSelectedListIds(prev => new Set(prev).add(newList.id));
     setActiveListId(newList.id);
-    setIsImportModalOpen(false);
-    setImportText('');
-    setImportName('新餐廳清單');
+    closeImportModal();
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result as string;
-      if (!text) return;
-      
-      const places: string[] = [];
-      
-      if (file.name.endsWith('.json')) {
-        try {
-          const data = JSON.parse(text);
-          // Handle Google Takeout Saved Places.json format (GeoJSON)
-          if (data.features && Array.isArray(data.features)) {
-            data.features.forEach((feature: any) => {
-              const title = feature.properties?.Title;
-              if (title && !title.startsWith('http')) {
-                places.push(title);
-              }
-            });
-          }
-        } catch (err) {
-          console.error('Failed to parse JSON', err);
-        }
-      } else {
-        // Basic CSV parsing for legacy formats
-        const lines = text.split('\n');
-        for (let i = 1; i < lines.length; i++) {
-          let line = lines[i].trim();
-          if (!line) continue;
-          
-          let title = '';
-          if (line.startsWith('"')) {
-            const endQuote = line.indexOf('"', 1);
-            if (endQuote !== -1) {
-              title = line.substring(1, endQuote);
-            }
-          } else {
-            title = line.split(',')[0];
-          }
-          if (title) places.push(title);
-        }
-      }
+    try {
+      const parsedPerFile = await Promise.all(
+        files.map(async (file) => {
+          const text = await file.text();
+          return {
+            name: file.name.replace(/\.(csv|json|txt)$/i, ''),
+            places: parseFoodFileContent(file.name, text),
+          };
+        })
+      );
 
-      if (places.length > 0) {
-        setImportText(places.join('\n'));
-        setImportName(file.name.replace(/\.(csv|json)$/i, ''));
-      } else {
+      const validFiles = parsedPerFile.filter((f) => f.places.length > 0);
+      if (validFiles.length === 0) {
         alert('無法從檔案中解析出餐廳名稱，請確認檔案格式正確。');
+        return;
       }
-    };
-    reader.readAsText(file);
+
+      if (validFiles.length === 1) {
+        setBatchPendingLists([]);
+        setImportText(validFiles[0].places.join('\n'));
+        setImportName(validFiles[0].name);
+      } else {
+        setBatchPendingLists(validFiles);
+        setImportTargetListId('');
+      }
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   const handleImportFromUrl = async () => {
@@ -381,9 +542,9 @@ export default function FoodApp() {
 
       {/* Import Modal */}
       {isImportModalOpen && (
-        <div className="modal-overlay" onClick={() => setIsImportModalOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '600px', width: '90%' }}>
-            <h2>新增 / 匯入餐廳清單</h2>
+        <div className="modal-overlay" onClick={closeImportModal}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '620px', width: '92%' }}>
+            <h2>新增 / 批量匯入餐廳清單</h2>
             
             {/* Premium Guide UI */}
             <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '1rem', marginBottom: '1.5rem', color: 'var(--text-primary)' }}>
@@ -424,41 +585,118 @@ export default function FoodApp() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
-              <button className="btn btn-ghost" onClick={() => fileInputRef.current?.click()} style={{ flex: 1, display: 'flex', justifyContent: 'center', gap: '0.5rem', border: '1px solid var(--border-color)' }}>
-                <Upload size={18} /> 上傳 Google Maps 檔案 (JSON/CSV)
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+              <button className="btn btn-ghost" onClick={() => fileInputRef.current?.click()} style={{ flex: 1, minWidth: '200px', display: 'flex', justifyContent: 'center', gap: '0.5rem', border: '1px solid var(--border-color)' }}>
+                <Upload size={18} /> 批量上傳檔案 (可多選 JSON/CSV/TXT)
               </button>
-              <input type="file" accept=".csv,.json" ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileUpload} />
+              <input type="file" accept=".csv,.json,.txt" multiple ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileUpload} />
               
-              <button className="btn btn-ghost" onClick={handleImportFromUrl} style={{ flex: 1, display: 'flex', justifyContent: 'center', gap: '0.5rem', border: '1px solid var(--border-color)' }}>
+              <button className="btn btn-ghost" onClick={handleImportFromUrl} style={{ flex: 1, minWidth: '160px', display: 'flex', justifyContent: 'center', gap: '0.5rem', border: '1px solid var(--border-color)' }}>
                 <LinkIcon size={18} /> 貼上分享連結
               </button>
             </div>
 
-            <div style={{ marginBottom: '1rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>清單名稱</label>
-              <input 
-                type="text" 
-                value={importName} 
-                onChange={e => setImportName(e.target.value)} 
-                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
-              />
-            </div>
+            {batchPendingLists.length > 0 ? (
+              <div style={{ marginBottom: '1.25rem', padding: '1rem', borderRadius: '10px', border: '1px solid var(--accent-primary)', background: 'var(--accent-soft)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                  <strong>
+                    已解析 {batchPendingLists.length} 個清單，共{' '}
+                    {batchPendingLists.reduce((acc, item) => acc + item.places.length, 0)} 家餐廳
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ padding: '0.2rem 0.5rem', fontSize: '0.76rem' }}
+                    onClick={() => setBatchPendingLists([])}
+                  >
+                    清除改回單筆
+                  </button>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '220px', overflowY: 'auto' }}>
+                  {batchPendingLists.map((item, idx) => (
+                    <div
+                      key={`${item.name}-${idx}`}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '0.4rem 0.6rem',
+                        borderRadius: '6px',
+                        background: 'var(--bg-card)',
+                        border: '1px solid var(--border-color)',
+                        fontSize: '0.84rem',
+                      }}
+                    >
+                      <span>{item.name}</span>
+                      <span style={{ color: 'var(--text-secondary)' }}>{item.places.length} 家</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <>
+                {activeLists.length > 0 && (
+                  <div style={{ marginBottom: '1rem' }}>
+                    <label style={{ display: 'block', marginBottom: '0.4rem', color: 'var(--text-secondary)' }}>匯入方式</label>
+                    <select
+                      className="input-field"
+                      value={importTargetListId}
+                      onChange={(e) => setImportTargetListId(e.target.value)}
+                      style={{ padding: '0.6rem 0.75rem' }}
+                    >
+                      <option value="">建立新清單（支援用 # 清單名 一次建多個）</option>
+                      {activeLists.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          批量追加到現有清單：{l.name}（目前 {l.places.length} 家）
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-            <div style={{ marginBottom: '1.5rem' }}>
-              <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>餐廳名單 (每行一家)</label>
-              <textarea 
-                value={importText} 
-                onChange={e => setImportText(e.target.value)} 
-                rows={10}
-                placeholder="在此貼上多筆餐廳名稱..."
-                style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)', resize: 'vertical' }}
-              />
-            </div>
+                {!importTargetListId && (
+                  <div style={{ marginBottom: '1rem' }}>
+                    <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>清單名稱</label>
+                    <input 
+                      type="text" 
+                      value={importName} 
+                      onChange={e => setImportName(e.target.value)} 
+                      style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                    />
+                  </div>
+                )}
+
+                <div style={{ marginBottom: '1.5rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <label style={{ color: 'var(--text-secondary)' }}>餐廳名單</label>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                      可用換行、頓號或逗號分隔；也可用 <code># 清單名</code> 一次建多個清單
+                    </span>
+                  </div>
+                  <textarea 
+                    value={importText} 
+                    onChange={e => setImportText(e.target.value)} 
+                    rows={9}
+                    placeholder={'在此貼上多筆餐廳名稱（支援換行、逗號、頓號）...\n\n或一次建立多個清單：\n# 午餐\n牛肉麵\n義大利麵\n# 晚餐\n火鍋、燒肉'}
+                    style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)', resize: 'vertical' }}
+                  />
+                </div>
+              </>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem' }}>
-              <button className="btn btn-ghost" onClick={() => setIsImportModalOpen(false)}>取消</button>
-              <button className="btn btn-primary" onClick={handleCreateList} disabled={!importText.trim()}>儲存清單</button>
+              <button className="btn btn-ghost" onClick={closeImportModal}>取消</button>
+              <button
+                className="btn btn-primary"
+                onClick={handleCreateList}
+                disabled={batchPendingLists.length === 0 && !importText.trim()}
+              >
+                {batchPendingLists.length > 0
+                  ? `一次批量匯入 ${batchPendingLists.length} 個清單`
+                  : importTargetListId
+                  ? '批量追加到清單'
+                  : '儲存清單'}
+              </button>
             </div>
           </div>
         </div>

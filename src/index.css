@@ -606,6 +606,7 @@ select.input-field option {
 
 .note-markdown-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.92rem;
 }
@@ -615,6 +616,10 @@ select.input-field option {
   border: 1px solid var(--border-color);
   padding: 0.45rem 0.65rem;
   text-align: left;
+  height: 38px;
+  vertical-align: middle;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .note-markdown-table th {
