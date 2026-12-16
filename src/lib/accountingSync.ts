@@ -65,6 +65,8 @@ export const DEFAULT_ACCOUNTS: AccountItem[] = [
   { id: 'acc-card', name: '信用卡', type: 'credit_card', initialBalance: 0 },
 ];
 
+export type CategoryBudgets = Record<string, number>;
+
 export interface ChartOption {
   id: string;
   keyword: string;
@@ -197,6 +199,7 @@ export function getCachedAccountingSnapshot(folderId: string): {
   chartOptions: ChartOption[];
   accounts: AccountItem[];
   travelTrips: TravelTripMeta[];
+  categoryBudgets: CategoryBudgets;
   lastSyncedAt: string;
 } {
   const cache = loadLocalAccountingCache(folderId);
@@ -221,6 +224,7 @@ export function getCachedAccountingSnapshot(folderId: string): {
   const chartData = cache.settings['chart_options.json']?.data;
   const accountsData = cache.settings['accounts.json']?.data;
   const travelTripsData = cache.settings['travel_trips.json']?.data;
+  const budgetsData = cache.settings['budgets.json']?.data;
 
   return {
     records,
@@ -229,6 +233,10 @@ export function getCachedAccountingSnapshot(folderId: string): {
     chartOptions: Array.isArray(chartData) ? parseChartOptionsPayload(chartData) : [],
     accounts: Array.isArray(accountsData) && accountsData.length > 0 ? (accountsData as AccountItem[]) : DEFAULT_ACCOUNTS,
     travelTrips: Array.isArray(travelTripsData) ? (travelTripsData as TravelTripMeta[]) : [],
+    categoryBudgets:
+      budgetsData && typeof budgetsData === 'object' && !Array.isArray(budgetsData)
+        ? (budgetsData as CategoryBudgets)
+        : {},
     lastSyncedAt: cache.lastSyncedAt,
   };
 }
@@ -912,7 +920,31 @@ export async function saveTravelTrips(token: string, folderId: string, trips: Tr
   void upsertSyncIndexEntries(token, folderId, [{ file: savedFile, recordCount: trips.length }], 'web');
 }
 
-// Single-listing incremental settings loader for fixed_expenses.json, installments.json, chart_options.json, accounts.json, and travel_trips.json
+export async function saveCategoryBudgets(token: string, folderId: string, budgets: CategoryBudgets) {
+  const fileName = 'budgets.json';
+  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+    token,
+    folderId,
+    DRIVE_PATHS.ACCOUNTING_SETTINGS,
+    fileName
+  );
+  const jsonStr = JSON.stringify(budgets, null, 2);
+  const savedFile = fileInfo
+    ? await updateFile(token, fileInfo.id, jsonStr, 'application/json')
+    : await createFile(token, targetFolderId, fileName, jsonStr, 'application/json');
+
+  const cache = loadLocalAccountingCache(folderId);
+  cache.settings['budgets.json'] = {
+    fileId: savedFile.id,
+    modifiedTime: savedFile.modifiedTime || new Date().toISOString(),
+    md5Checksum: savedFile.md5Checksum,
+    data: budgets,
+  };
+  saveLocalAccountingCache(folderId, cache);
+  void upsertSyncIndexEntries(token, folderId, [{ file: savedFile, recordCount: Object.keys(budgets).length }], 'web');
+}
+
+// Single-listing incremental settings loader for fixed_expenses.json, installments.json, chart_options.json, accounts.json, travel_trips.json, and budgets.json
 export async function loadAccountingSettingsIncremental(
   token: string,
   folderId: string,
@@ -923,8 +955,9 @@ export async function loadAccountingSettingsIncremental(
   chartOptions: ChartOption[];
   accounts: AccountItem[];
   travelTrips: TravelTripMeta[];
+  categoryBudgets: CategoryBudgets;
 }> {
-  const targetNames = new Set(['fixed_expenses.json', 'installments.json', 'chart_options.json', 'accounts.json', 'travel_trips.json']);
+  const targetNames = new Set(['fixed_expenses.json', 'installments.json', 'chart_options.json', 'accounts.json', 'travel_trips.json', 'budgets.json']);
   const { files } = await listFilesInSubpathWithFallback(
     token,
     folderId,
@@ -959,12 +992,13 @@ export async function loadAccountingSettingsIncremental(
     }
   };
 
-  const [fixedRaw, instRaw, chartRaw, accountsRaw, travelTripsRaw] = await Promise.all([
+  const [fixedRaw, instRaw, chartRaw, accountsRaw, travelTripsRaw, budgetsRaw] = await Promise.all([
     loadOne<FixedExpense[]>('fixed_expenses.json', []),
     loadOne<Installment[]>('installments.json', []),
     loadOne<unknown>('chart_options.json', null),
     loadOne<AccountItem[] | null>('accounts.json', null),
     loadOne<TravelTripMeta[] | null>('travel_trips.json', null),
+    loadOne<CategoryBudgets | null>('budgets.json', null),
   ]);
 
   if (dirty) {
@@ -977,6 +1011,8 @@ export async function loadAccountingSettingsIncremental(
     chartOptions: parseChartOptionsPayload(chartRaw),
     accounts: Array.isArray(accountsRaw) && accountsRaw.length > 0 ? accountsRaw : DEFAULT_ACCOUNTS,
     travelTrips: Array.isArray(travelTripsRaw) ? travelTripsRaw : [],
+    categoryBudgets:
+      budgetsRaw && typeof budgetsRaw === 'object' && !Array.isArray(budgetsRaw) ? budgetsRaw : {},
   };
 }
 

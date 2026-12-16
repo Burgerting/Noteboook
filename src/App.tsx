@@ -1,12 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './store/AuthContext';
 import Login from './components/Login';
 import AndroidOAuthBridge from './components/AndroidOAuthBridge';
-import NotesApp from './components/notes/NotesApp';
-import AccountingApp from './components/accounting/AccountingApp';
-import TravelApp from './components/travel/TravelApp';
-import FoodApp from './components/food/FoodApp';
+import ErrorBoundary from './components/ErrorBoundary';
+
+const NotesApp = lazy(() => import('./components/notes/NotesApp'));
+const AccountingApp = lazy(() => import('./components/accounting/AccountingApp'));
+const TravelApp = lazy(() => import('./components/travel/TravelApp'));
+const FoodApp = lazy(() => import('./components/food/FoodApp'));
 import { BookText, Calculator, Loader2, LogOut, Home, Users, FolderPlus, Edit2, X, Menu, Plane, Utensils, Sun, Moon, WifiOff, Download, HardDrive } from 'lucide-react';
 import { getOrCreatePersonalFolder } from './lib/drive';
 import FolderSelectModal from './components/FolderSelect';
@@ -464,19 +466,30 @@ function MainApp() {
               </button>
             </div>
           )}
-          {activeApp === 'notes' ? (
-            <NotesApp
-              key={activeFolderId}
-              initialNoteId={pendingWidgetNoteId}
-              onInitialNoteConsumed={() => setPendingWidgetNoteId(null)}
-            />
-          ) : activeApp === 'accounting' ? (
-            <AccountingApp key={activeFolderId} />
-          ) : activeApp === 'food' ? (
-            <FoodApp key={activeFolderId} />
-          ) : (
-            <TravelApp key={activeFolderId} />
-          )}
+          <ErrorBoundary key={activeApp}>
+            <Suspense
+              fallback={
+                <div style={{ flex: 1, minHeight: '45vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', color: 'var(--text-secondary)' }}>
+                  <Loader2 className="animate-spin" size={28} color="var(--accent-primary)" />
+                  <span style={{ fontSize: '0.88rem' }}>載入模組中...</span>
+                </div>
+              }
+            >
+              {activeApp === 'notes' ? (
+                <NotesApp
+                  key={activeFolderId}
+                  initialNoteId={pendingWidgetNoteId}
+                  onInitialNoteConsumed={() => setPendingWidgetNoteId(null)}
+                />
+              ) : activeApp === 'accounting' ? (
+                <AccountingApp key={activeFolderId} />
+              ) : activeApp === 'food' ? (
+                <FoodApp key={activeFolderId} />
+              ) : (
+                <TravelApp key={activeFolderId} />
+              )}
+            </Suspense>
+          </ErrorBoundary>
         </div>
       </div>
     </div>

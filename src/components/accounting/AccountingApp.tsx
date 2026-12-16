@@ -8,11 +8,12 @@ import {
   saveMonthAccountingRecords,
   saveChartOptions,
   saveTravelTrips,
+  saveCategoryBudgets,
   getQuickExpenseTextWithMeta,
   getQuickExpenseArchiveText,
   saveQuickExpenseText,
 } from '../../lib/accountingSync';
-import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats, AccountItem, TravelTripMeta } from '../../lib/accountingSync';
+import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats, AccountItem, TravelTripMeta, CategoryBudgets } from '../../lib/accountingSync';
 import { DEFAULT_ACCOUNTS } from '../../lib/accountingSync';
 import { readFileAsObjectUrl, uploadReceiptImage } from '../../lib/drive';
 import {
@@ -23,10 +24,11 @@ import {
 } from '../../lib/accountingExport';
 import EditRecordModal from './EditRecordModal';
 import { PieChart as RePieChart, Pie, Cell, Tooltip as PieTooltip, ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, Tooltip as LineTooltip } from 'recharts';
-import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, ChevronLeft, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History, AlertTriangle, RotateCcw, X, Wallet, Download, Camera, FileSpreadsheet, Printer, Image as ImageIcon } from 'lucide-react';
+import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, ChevronLeft, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History, AlertTriangle, RotateCcw, X, Wallet, Download, Camera, FileSpreadsheet, Printer, Image as ImageIcon, Target } from 'lucide-react';
 import FixedExpensesModal from './FixedExpensesModal';
 import InstallmentsModal from './InstallmentsModal';
 import AccountsModal from './AccountsModal';
+import BudgetsModal from './BudgetsModal';
 import AccountingReportTab from './AccountingReportTab';
 import CreditCardTab from './CreditCardTab';
 import TravelLedgerTab from './TravelLedgerTab';
@@ -156,6 +158,7 @@ export default function AccountingApp() {
   const [installments, setInstallments] = useState<Installment[]>([]);
   const [accounts, setAccounts] = useState<AccountItem[]>(DEFAULT_ACCOUNTS);
   const [travelTrips, setTravelTrips] = useState<TravelTripMeta[]>([]);
+  const [categoryBudgets, setCategoryBudgets] = useState<CategoryBudgets>({});
   const [chartOptions, setChartOptions] = useState<ChartOption[]>([]);
   const [newChartOption, setNewChartOption] = useState('');
   const [newOptionMatchType, setNewOptionMatchType] = useState<'category'|'note'>('note');
@@ -167,6 +170,7 @@ export default function AccountingApp() {
   const [editingFixedId, setEditingFixedId] = useState<string | null>(null);
   const [isInstallmentsModalOpen, setIsInstallmentsModalOpen] = useState(false);
   const [isAccountsModalOpen, setIsAccountsModalOpen] = useState(false);
+  const [isBudgetsModalOpen, setIsBudgetsModalOpen] = useState(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [isFormExpanded, setIsFormExpanded] = useState(false);
   const [isFixedListExpanded, setIsFixedListExpanded] = useState(true);
@@ -261,6 +265,7 @@ export default function AccountingApp() {
       setChartOptions(settingsRes.chartOptions);
       setAccounts(settingsRes.accounts);
       setTravelTrips(settingsRes.travelTrips);
+      setCategoryBudgets(settingsRes.categoryBudgets || {});
       lastSyncAtRef.current = Date.now();
     } catch (e) {
       console.error(e);
@@ -322,6 +327,7 @@ export default function AccountingApp() {
       setChartOptions(snap.chartOptions);
       setAccounts(snap.accounts);
       setTravelTrips(snap.travelTrips);
+      setCategoryBudgets(snap.categoryBudgets || {});
       setHasLoadedOnce(true);
     } else {
       setRecords([]);
@@ -1403,6 +1409,9 @@ export default function AccountingApp() {
             <button className="btn btn-ghost" onClick={() => setIsAccountsModalOpen(true)} style={{ fontSize: '0.86rem', padding: '0.4rem 0.65rem' }}>
               <Wallet size={15} /> 帳戶管理
             </button>
+            <button className="btn btn-ghost" onClick={() => setIsBudgetsModalOpen(true)} style={{ fontSize: '0.86rem', padding: '0.4rem 0.65rem' }}>
+              <Target size={15} /> 預算設定
+            </button>
             <button className="btn btn-ghost" onClick={() => setIsFixedExpensesModalOpen(true)} style={{ fontSize: '0.86rem', padding: '0.4rem 0.65rem' }}>
               <Settings size={15} /> 管理固定支出
             </button>
@@ -1798,6 +1807,92 @@ export default function AccountingApp() {
             全部區間
           </button>
         </div>
+
+        {(() => {
+          const budgetedEntries = Object.entries(categoryBudgets).filter(([, limit]) => limit > 0);
+          if (budgetedEntries.length === 0) return null;
+          const targetYm = currentMonth || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+          const monthSpentByCat = new Map<string, number>();
+          records.forEach((r) => {
+            if (r.isDeleted || r.type !== 'expense') return;
+            if (!r.date.startsWith(targetYm)) return;
+            monthSpentByCat.set(r.category, (monthSpentByCat.get(r.category) || 0) + r.amount);
+          });
+          const rows = budgetedEntries
+            .map(([cat, limit]) => {
+              const spent = Math.round(monthSpentByCat.get(cat) || 0);
+              const pct = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+              return { cat, limit, spent, pct, remaining: limit - spent };
+            })
+            .sort((a, b) => b.pct - a.pct);
+          const overCount = rows.filter((r) => r.pct >= 100).length;
+          const warnCount = rows.filter((r) => r.pct >= 80 && r.pct < 100).length;
+
+          return (
+            <div className="glass-panel" style={{ padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <Target size={16} color="var(--accent-primary)" />
+                  <strong style={{ fontSize: '0.95rem' }}>{targetYm} 預算監控</strong>
+                  {overCount > 0 && (
+                    <span style={{ fontSize: '0.72rem', fontWeight: 600, padding: '0.1rem 0.48rem', borderRadius: '999px', background: 'rgba(240,113,103,0.2)', color: 'var(--danger)' }}>
+                      {overCount} 項超支
+                    </span>
+                  )}
+                  {warnCount > 0 && (
+                    <span style={{ fontSize: '0.72rem', fontWeight: 600, padding: '0.1rem 0.48rem', borderRadius: '999px', background: 'var(--accent-gold-soft)', color: 'var(--warning)' }}>
+                      {warnCount} 項達 80%
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.2rem 0.5rem', fontSize: '0.76rem', border: '1px solid var(--border-color)' }}
+                  onClick={() => setIsBudgetsModalOpen(true)}
+                >
+                  編輯預算
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                {rows.map((item) => {
+                  const barColor =
+                    item.pct >= 100 ? 'var(--danger)' : item.pct >= 80 ? 'var(--warning)' : 'var(--success)';
+                  return (
+                    <div
+                      key={item.cat}
+                      onClick={() => setSelectedCategory((prev) => (prev === item.cat ? null : item.cat))}
+                      style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '0.22rem' }}
+                      title="點擊篩選此分類明細"
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem' }}>
+                        <span style={{ fontWeight: 600 }}>
+                          {item.cat} <span style={{ color: 'var(--text-secondary)', fontWeight: 400 }}>({item.pct}%)</span>
+                        </span>
+                        <span style={{ color: item.pct >= 100 ? 'var(--danger)' : 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+                          ${item.spent.toLocaleString()} / ${item.limit.toLocaleString()}
+                          {item.remaining < 0
+                            ? `（超支 $${Math.abs(item.remaining).toLocaleString()}）`
+                            : `（剩 $${item.remaining.toLocaleString()}）`}
+                        </span>
+                      </div>
+                      <div style={{ height: '7px', borderRadius: '999px', background: 'var(--bg-subtle)', overflow: 'hidden' }}>
+                        <div
+                          style={{
+                            width: `${Math.min(100, item.pct)}%`,
+                            height: '100%',
+                            background: barColor,
+                            transition: 'width 0.3s ease',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         <div className="glass-panel accounting-stats-box accounting-stats-grid" style={{ padding: '1.35rem 1.5rem' }}>
           {isLoading && !hasLoadedOnce && records.length === 0 ? (
@@ -2248,6 +2343,20 @@ export default function AccountingApp() {
           onClose={() => setIsInstallmentsModalOpen(false)}
           token={token}
           folderId={folderId}
+        />
+      )}
+      {isBudgetsModalOpen && (
+        <BudgetsModal
+          isOpen={isBudgetsModalOpen}
+          onClose={() => setIsBudgetsModalOpen(false)}
+          categories={availableCategories}
+          budgets={categoryBudgets}
+          onSave={async (nextBudgets) => {
+            setCategoryBudgets(nextBudgets);
+            if (token && folderId) {
+              await saveCategoryBudgets(token, folderId, nextBudgets);
+            }
+          }}
         />
       )}
       {isDuplicateModalOpen && (
