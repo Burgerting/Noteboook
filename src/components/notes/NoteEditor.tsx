@@ -27,7 +27,7 @@ import {
 } from '../../lib/markdownTable';
 import TableEditorModal from './TableEditorModal';
 import { createFile, readFileAsObjectUrl } from '../../lib/drive';
-import { Save, Loader2, Image as ImageIcon, CheckCircle, List, ListOrdered, CheckSquare, Edit3, Eye, Pin, Bold, Italic, Heading2, Link as LinkIcon, Table, Code2, Download, Printer, Share2, Tag, X } from 'lucide-react';
+import { Save, Loader2, Image as ImageIcon, CheckCircle, List, ListOrdered, CheckSquare, Edit3, Eye, Pin, Bold, Italic, Heading2, Link as LinkIcon, Table, Code2, Download, Printer, Share2, Tag, X, RotateCcw, CloudDownload } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { updateWidgetNoteContent } from '../../lib/stickyWidget';
@@ -217,6 +217,8 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isReloadingCloud, setIsReloadingCloud] = useState(false);
+  const [reloadFeedback, setReloadFeedback] = useState('');
   const [saveFeedback, setSaveFeedback] = useState<'idle' | 'synced' | 'offline_saved'>('idle');
   const [hasPendingSync, setHasPendingSync] = useState<boolean>(() => Boolean(getPendingNoteSync(note.id)));
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -255,6 +257,65 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
       saveNoteDraft(note.id, next);
     } else {
       clearNoteDraft(note.id);
+    }
+  };
+
+  const handleDiscardChanges = () => {
+    if (contentRef.current === originalContentRef.current) return;
+    if (!confirm('確定要放棄尚未儲存的編輯，恢復成上次儲存的版本嗎？')) return;
+    clearNoteDraft(note.id);
+    const reverted = originalContentRef.current;
+    contentRef.current = reverted;
+    setContent(reverted);
+    hasUserEditedRef.current = false;
+    setMode('preview');
+  };
+
+  const handleReloadFromCloud = async () => {
+    if (!token || isReloadingCloud || isSaving) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      alert('目前處於離線狀態，無法從雲端重新載入。');
+      return;
+    }
+    const hasUnsaved = contentRef.current !== originalContentRef.current || hasPendingSync;
+    if (hasUnsaved) {
+      if (!confirm('目前有尚未同步的本機修改，從雲端重新載入將會覆蓋並放棄本機修改，確定要繼續嗎？')) {
+        return;
+      }
+    }
+
+    setIsReloadingCloud(true);
+    try {
+      const serverText = await getNoteContent(token, note.id);
+      clearNoteDraft(note.id);
+      removePendingNoteSync(note.id);
+      contentRef.current = serverText;
+      serverBaseContentRef.current = serverText;
+      hasUserEditedRef.current = false;
+      setContent(serverText);
+      setOriginalContent(serverText);
+      setHasPendingSync(false);
+      setSaveFeedback('synced');
+      const nowIso = new Date().toISOString();
+      setLastSavedAt(new Date(nowIso).toLocaleTimeString('zh-TW', { hour12: false }));
+      onNoteContentChange?.(note.id, serverText, nowIso);
+      if (folderId) {
+        updateWidgetNoteContent({
+          noteId: note.id,
+          folderId,
+          folderName,
+          title: note.name,
+          content: serverText,
+          modifiedTime: nowIso,
+        });
+      }
+      setReloadFeedback('已載入雲端 ✓');
+      window.setTimeout(() => setReloadFeedback(''), 2500);
+    } catch (e) {
+      console.error('Reload from cloud failed:', e);
+      alert('從雲端載入失敗，請確認網路連線後再試。');
+    } finally {
+      setIsReloadingCloud(false);
     }
   };
 
@@ -937,6 +998,31 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
             </button>
           )}
           
+          {isDirty && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={handleDiscardChanges}
+              disabled={isSaving || isReloadingCloud}
+              title="放棄尚未儲存的編輯，恢復成上次儲存的版本"
+              style={{ padding: '0.38rem 0.55rem', fontSize: '0.8rem', color: 'var(--danger)' }}
+            >
+              <RotateCcw size={15} /> 放棄變更
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleReloadFromCloud}
+            disabled={isSaving || isReloadingCloud || !isOnline}
+            title="從 Google Drive 重新載入雲端最新版本"
+            style={{ padding: '0.38rem 0.55rem', fontSize: '0.8rem' }}
+          >
+            {isReloadingCloud ? <Loader2 size={15} className="animate-spin" /> : <CloudDownload size={15} />}
+            {isReloadingCloud ? '載入中...' : reloadFeedback || '重載雲端'}
+          </button>
+
           <button
             className={`btn ${isDirty || hasPendingSync ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => handleSave()}
