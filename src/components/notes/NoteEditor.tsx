@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { useAuth } from '../../store/AuthContext';
 import {
   getNoteContent,
@@ -24,6 +25,7 @@ import {
   deleteTableRow,
   insertTableColumn,
   deleteTableColumn,
+  evaluateMarkdownTableFormulas,
 } from '../../lib/markdownTable';
 import TableEditorModal from './TableEditorModal';
 import { createFile, readFileAsObjectUrl } from '../../lib/drive';
@@ -681,7 +683,27 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
 
   const handlePrintNote = () => {
     const escapedTitle = (note.name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const escapedBody = (content || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    let bodyHtml = '';
+    if (mode === 'preview' && previewRef.current) {
+      const clone = previewRef.current.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('.no-print').forEach((el) => el.remove());
+      clone.querySelectorAll('input[type="checkbox"]').forEach((el) => {
+        const input = el as HTMLInputElement;
+        if (input.checked) {
+          input.setAttribute('checked', 'checked');
+        } else {
+          input.removeAttribute('checked');
+        }
+      });
+      bodyHtml = clone.innerHTML;
+    } else {
+      const evaluatedMd = normalizePreviewMarkdown(evaluateMarkdownTableFormulas(content)) || '*尚未輸入任何內容。*';
+      bodyHtml = renderToStaticMarkup(
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>{evaluatedMd}</ReactMarkdown>
+      );
+    }
+
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
     iframe.style.right = '0';
@@ -696,7 +718,82 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
       return;
     }
     doc.open();
-    doc.write(`<!doctype html><html><head><meta charset="utf-8" /><title>${escapedTitle}</title><style>body{font-family:"Microsoft JhengHei",sans-serif;padding:28px;color:#1f3329;line-height:1.65;}h1{border-bottom:2px solid #2F4A3C;padding-bottom:8px;}pre{white-space:pre-wrap;font-family:inherit;font-size:14px;}</style></head><body><h1>${escapedTitle}</h1><pre>${escapedBody}</pre></body></html>`);
+    doc.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${escapedTitle}</title>
+<style>
+  @page { margin: 16mm; }
+  body {
+    font-family: "Microsoft JhengHei", "PingFang TC", -apple-system, BlinkMacSystemFont, sans-serif;
+    padding: 20px 24px;
+    color: #1f2937;
+    background: #ffffff;
+    line-height: 1.65;
+    font-size: 14px;
+  }
+  h1 {
+    font-size: 22px;
+    border-bottom: 2px solid #2F4A3C;
+    padding-bottom: 8px;
+    margin: 0 0 16px;
+    color: #1f3329;
+  }
+  h2, h3, h4 { color: #1f3329; margin: 18px 0 8px; }
+  p { margin: 0 0 10px; }
+  ul, ol { padding-left: 22px; margin: 0 0 12px; }
+  li { margin-bottom: 4px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 18px;
+    font-size: 13px;
+  }
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 7px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background-color: #f1f5f9;
+    font-weight: 700;
+    color: #1e293b;
+  }
+  tr { break-inside: avoid; }
+  code {
+    background: #f1f5f9;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-family: Consolas, monospace;
+    font-size: 12.5px;
+  }
+  pre {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    white-space: pre-wrap;
+    font-family: Consolas, monospace;
+    font-size: 12.5px;
+  }
+  blockquote {
+    border-left: 3px solid #2F4A3C;
+    margin: 10px 0;
+    padding: 4px 12px;
+    color: #475569;
+    background: #f8fafc;
+  }
+  img { max-width: 100%; height: auto; border-radius: 6px; margin: 6px 0; }
+  .no-print { display: none !important; }
+</style>
+</head>
+<body>
+  <h1>${escapedTitle}</h1>
+  ${bodyHtml}
+</body>
+</html>`);
     doc.close();
     iframe.contentWindow.focus();
     window.setTimeout(() => {
@@ -704,7 +801,7 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
       window.setTimeout(() => {
         if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
       }, 1500);
-    }, 200);
+    }, 250);
   };
 
   const handleShareNote = async () => {
@@ -998,18 +1095,21 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
             </button>
           )}
           
-          {isDirty && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={handleDiscardChanges}
-              disabled={isSaving || isReloadingCloud}
-              title="放棄尚未儲存的編輯，恢復成上次儲存的版本"
-              style={{ padding: '0.38rem 0.55rem', fontSize: '0.8rem', color: 'var(--danger)' }}
-            >
-              <RotateCcw size={15} /> 放棄變更
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleDiscardChanges}
+            disabled={!isDirty || isSaving || isReloadingCloud}
+            title={isDirty ? '放棄尚未儲存的編輯，恢復成上次儲存的版本' : '目前沒有未儲存的編輯'}
+            style={{
+              padding: '0.38rem 0.55rem',
+              fontSize: '0.8rem',
+              color: isDirty ? 'var(--danger)' : undefined,
+              opacity: isDirty ? 1 : 0.45,
+            }}
+          >
+            <RotateCcw size={15} /> 放棄變更
+          </button>
 
           <button
             type="button"
@@ -1301,7 +1401,7 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
                 ),
                 table: ({ node: _node, children, ...props }) => (
                   <div className="note-table-wrapper">
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.25rem' }}>
+                    <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.25rem' }}>
                       <button
                         type="button"
                         className="btn btn-ghost"
@@ -1330,7 +1430,7 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
                 ),
               }}
             >
-              {normalizePreviewMarkdown(content) || '*尚未輸入任何內容。*'}
+              {normalizePreviewMarkdown(evaluateMarkdownTableFormulas(content)) || '*尚未輸入任何內容。*'}
             </ReactMarkdown>
           </div>
         )}
@@ -1339,6 +1439,8 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
       {modalTargetTable && editingTableIndex !== null && (
         <TableEditorModal
           initialTable={modalTargetTable}
+          allTables={allTables}
+          currentTableIndex={editingTableIndex}
           onClose={() => setEditingTableIndex(null)}
           onApply={(serialized) => {
             const updated = replaceTableInMarkdown(contentRef.current, modalTargetTable, serialized);

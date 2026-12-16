@@ -1,18 +1,28 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   type ParsedMarkdownTable,
+  colIndexToLetters,
+  evaluateTableGrid,
   serializeMarkdownTable,
 } from '../../lib/markdownTable';
-import { Plus, Trash2, X, Table as TableIcon } from 'lucide-react';
+import { Plus, Trash2, X, Table as TableIcon, Sigma } from 'lucide-react';
 
 interface TableEditorModalProps {
   initialTable: ParsedMarkdownTable;
+  allTables?: ParsedMarkdownTable[];
+  currentTableIndex?: number;
   onApply: (serializedMarkdown: string) => void;
   onClose: () => void;
 }
 
+function isFormulaErrorText(val: string): boolean {
+  return val === '#CYCLE!' || val === '#DIV/0!' || val === '#REF!' || val === '#ERR!';
+}
+
 export default function TableEditorModal({
   initialTable,
+  allTables,
+  currentTableIndex = 0,
   onApply,
   onClose,
 }: TableEditorModalProps) {
@@ -21,9 +31,15 @@ export default function TableEditorModal({
   const [rows, setRows] = useState<string[][]>(() =>
     initialTable.rows.map((r) => [...r])
   );
+  const [focusedCell, setFocusedCell] = useState<{ row: number; col: number } | null>(null);
 
   const colCount = headers.length;
   const totalRows = rows.length + 1;
+
+  const evaluated = useMemo(
+    () => evaluateTableGrid(headers, rows, allTables, currentTableIndex),
+    [headers, rows, allTables, currentTableIndex]
+  );
 
   const handleHeaderChange = (colIdx: number, val: string) => {
     setHeaders((prev) => prev.map((h, i) => (i === colIdx ? val : h)));
@@ -65,6 +81,41 @@ export default function TableEditorModal({
     setRows((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const handleQuickSum = () => {
+    if (focusedCell) {
+      const colLetter = colIndexToLetters(focusedCell.col);
+      if (focusedCell.row === 0) {
+        const lastExcelRow = Math.max(2, rows.length + 1);
+        handleHeaderChange(focusedCell.col, `=SUM(${colLetter}2:${colLetter}${lastExcelRow})`);
+      } else {
+        const endExcelRow = Math.max(2, focusedCell.row);
+        if (focusedCell.row === 1) {
+          handleCellChange(0, focusedCell.col, `=SUM(${colLetter}3:${colLetter}${rows.length + 1})`);
+        } else {
+          handleCellChange(
+            focusedCell.row - 1,
+            focusedCell.col,
+            `=SUM(${colLetter}2:${colLetter}${endExcelRow})`
+          );
+        }
+      }
+      return;
+    }
+
+    // No cell focused: append a summary row at the bottom
+    const lastExcelRow = rows.length + 1;
+    const summaryRow = headers.map((_, cIdx) => {
+      if (cIdx === 0) return '合計';
+      const colLetter = colIndexToLetters(cIdx);
+      const hasNumeric = rows.some((r) => {
+        const cleaned = (r[cIdx] || '').trim().replace(/^(?:NT\$|US\$|\$|￥|¥)\s*/i, '').replace(/,/g, '');
+        return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(cleaned);
+      });
+      return hasNumeric ? `=SUM(${colLetter}2:${colLetter}${lastExcelRow})` : '';
+    });
+    setRows((prev) => [...prev, summaryRow]);
+  };
+
   const handleSubmit = () => {
     onApply(serializeMarkdownTable(headers, alignments, rows));
   };
@@ -79,11 +130,11 @@ export default function TableEditorModal({
       <div
         className="modal-content"
         style={{
-          width: 'min(920px, 96vw)',
+          width: 'min(960px, 96vw)',
           maxHeight: '88vh',
           display: 'flex',
           flexDirection: 'column',
-          gap: '0.85rem',
+          gap: '0.75rem',
         }}
       >
         {/* Modal Header */}
@@ -97,7 +148,7 @@ export default function TableEditorModal({
             paddingBottom: '0.65rem',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <TableIcon size={18} color="var(--accent-primary)" />
             <h3 style={{ margin: 0, fontSize: '1.05rem' }}>表格視覺化編輯</h3>
             <span
@@ -110,7 +161,7 @@ export default function TableEditorModal({
                 border: '1px solid var(--border-color)',
               }}
             >
-              目前：{colCount} 欄 × {totalRows} 列
+              T{currentTableIndex + 1}：{colCount} 欄 × {totalRows} 列
             </span>
           </div>
           <button
@@ -171,9 +222,32 @@ export default function TableEditorModal({
           >
             <Trash2 size={13} /> 刪除末列
           </button>
-          <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginLeft: 'auto' }}>
-            可於各欄／列按鈕精準插入或刪除
-          </span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ padding: '0.28rem 0.6rem', fontSize: '0.78rem' }}
+            onClick={handleQuickSum}
+            title={
+              focusedCell
+                ? `將 =SUM(...) 填入選取格 ${colIndexToLetters(focusedCell.col)}${focusedCell.row + 1}`
+                : '在最末列自動新增合計列'
+            }
+          >
+            <Sigma size={13} /> 加總此欄 (=SUM)
+          </button>
+        </div>
+
+        {/* Formula Hint Strip */}
+        <div
+          style={{
+            fontSize: '0.73rem',
+            color: 'var(--text-secondary)',
+            padding: '0.25rem 0.5rem',
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--accent-soft)',
+          }}
+        >
+          支援 Excel 公式：<code>=SUM(B2:B5)</code>、<code>=AVERAGE(B2:B5)</code>、<code>=B2+B3</code>、<code>=B2*7</code>、跨表 <code>=T2!B1-T3!B1</code>（目前為 <strong>T{currentTableIndex + 1}</strong>）
         </div>
 
         {/* Scrollable Grid */}
@@ -190,14 +264,14 @@ export default function TableEditorModal({
             style={{
               width: '100%',
               borderCollapse: 'collapse',
-              minWidth: `${Math.max(420, colCount * 145 + 90)}px`,
+              minWidth: `${Math.max(440, colCount * 155 + 90)}px`,
             }}
           >
             <thead>
               <tr style={{ background: 'var(--bg-subtle)' }}>
                 <th
                   style={{
-                    width: '82px',
+                    width: '86px',
                     padding: '0.45rem',
                     borderBottom: '1px solid var(--border-color)',
                     borderRight: '1px solid var(--border-color)',
@@ -206,121 +280,170 @@ export default function TableEditorModal({
                     textAlign: 'center',
                   }}
                 >
-                  表頭
+                  <div>列 1</div>
+                  <div style={{ fontSize: '0.68rem', opacity: 0.8 }}>(表頭)</div>
                 </th>
-                {headers.map((h, cIdx) => (
-                  <th
-                    key={`h-${cIdx}`}
-                    style={{
-                      padding: '0.4rem',
-                      borderBottom: '1px solid var(--border-color)',
-                      borderRight: '1px solid var(--border-color)',
-                      verticalAlign: 'top',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.2rem' }}>
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          style={{ padding: '0.1rem 0.3rem', fontSize: '0.68rem' }}
-                          title="在左側插入一欄"
-                          onClick={() => insertColAt(cIdx)}
-                        >
-                          ←＋
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          style={{ padding: '0.1rem 0.3rem', fontSize: '0.68rem', color: 'var(--danger)' }}
-                          title="刪除此欄"
-                          disabled={colCount <= 1}
-                          onClick={() => deleteColAt(cIdx)}
-                        >
-                          刪欄
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          style={{ padding: '0.1rem 0.3rem', fontSize: '0.68rem' }}
-                          title="在右側插入一欄"
-                          onClick={() => insertColAt(cIdx + 1)}
-                        >
-                          ＋→
-                        </button>
+                {headers.map((h, cIdx) => {
+                  const colLetter = colIndexToLetters(cIdx);
+                  const isFormula = h.trim().startsWith('=');
+                  const evalVal = evaluated.headers[cIdx] ?? '';
+                  return (
+                    <th
+                      key={`h-${cIdx}`}
+                      style={{
+                        padding: '0.4rem',
+                        borderBottom: '1px solid var(--border-color)',
+                        borderRight: '1px solid var(--border-color)',
+                        verticalAlign: 'top',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.2rem' }}>
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{ padding: '0.1rem 0.3rem', fontSize: '0.68rem' }}
+                            title="在左側插入一欄"
+                            onClick={() => insertColAt(cIdx)}
+                          >
+                            ←＋
+                          </button>
+                          <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-primary)' }}>
+                            欄 {colLetter}
+                          </span>
+                          <div style={{ display: 'flex', gap: '0.15rem' }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              style={{ padding: '0.1rem 0.28rem', fontSize: '0.68rem', color: 'var(--danger)' }}
+                              title="刪除此欄"
+                              disabled={colCount <= 1}
+                              onClick={() => deleteColAt(cIdx)}
+                            >
+                              刪
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              style={{ padding: '0.1rem 0.3rem', fontSize: '0.68rem' }}
+                              title="在右側插入一欄"
+                              onClick={() => insertColAt(cIdx + 1)}
+                            >
+                              ＋→
+                            </button>
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          className="input-field"
+                          value={h}
+                          onFocus={() => setFocusedCell({ row: 0, col: cIdx })}
+                          onChange={(e) => handleHeaderChange(cIdx, e.target.value)}
+                          placeholder={`欄位${cIdx + 1}`}
+                          style={{ padding: '0.35rem 0.5rem', fontSize: '0.84rem', fontWeight: 600 }}
+                        />
+                        {isFormula && (
+                          <div
+                            style={{
+                              fontSize: '0.72rem',
+                              fontWeight: 600,
+                              textAlign: 'left',
+                              color: isFormulaErrorText(evalVal) ? 'var(--danger)' : 'var(--success)',
+                              padding: '0 0.25rem',
+                            }}
+                          >
+                            = {evalVal}
+                          </div>
+                        )}
                       </div>
-                      <input
-                        type="text"
-                        className="input-field"
-                        value={h}
-                        onChange={(e) => handleHeaderChange(cIdx, e.target.value)}
-                        placeholder={`欄位${cIdx + 1}`}
-                        style={{ padding: '0.35rem 0.5rem', fontSize: '0.84rem', fontWeight: 600 }}
-                      />
-                    </div>
-                  </th>
-                ))}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, rIdx) => (
-                <tr key={`r-${rIdx}`}>
-                  <td
-                    style={{
-                      padding: '0.35rem',
-                      borderBottom: '1px solid var(--border-color)',
-                      borderRight: '1px solid var(--border-color)',
-                      background: 'var(--bg-subtle)',
-                      textAlign: 'center',
-                      verticalAlign: 'middle',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem' }}>
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>#{rIdx + 1}</span>
-                      <div style={{ display: 'flex', gap: '0.15rem' }}>
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          style={{ padding: '0.1rem 0.28rem', fontSize: '0.68rem' }}
-                          title="在下方插入一列"
-                          onClick={() => insertRowAt(rIdx + 1)}
-                        >
-                          ＋
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          style={{ padding: '0.1rem 0.28rem', fontSize: '0.68rem', color: 'var(--danger)' }}
-                          title="刪除此列"
-                          disabled={rows.length <= 1}
-                          onClick={() => deleteRowAt(rIdx)}
-                        >
-                          －
-                        </button>
-                      </div>
-                    </div>
-                  </td>
-                  {row.map((cell, cIdx) => (
+              {rows.map((row, rIdx) => {
+                const excelRowNum = rIdx + 2;
+                return (
+                  <tr key={`r-${rIdx}`}>
                     <td
-                      key={`c-${rIdx}-${cIdx}`}
                       style={{
                         padding: '0.35rem',
                         borderBottom: '1px solid var(--border-color)',
                         borderRight: '1px solid var(--border-color)',
+                        background: 'var(--bg-subtle)',
+                        textAlign: 'center',
+                        verticalAlign: 'middle',
                       }}
                     >
-                      <input
-                        type="text"
-                        className="input-field"
-                        value={cell}
-                        onChange={(e) => handleCellChange(rIdx, cIdx, e.target.value)}
-                        placeholder="輸入內容..."
-                        style={{ padding: '0.35rem 0.5rem', fontSize: '0.84rem' }}
-                      />
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem' }}>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                          列 {excelRowNum}
+                        </span>
+                        <div style={{ display: 'flex', gap: '0.15rem' }}>
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{ padding: '0.1rem 0.28rem', fontSize: '0.68rem' }}
+                            title="在下方插入一列"
+                            onClick={() => insertRowAt(rIdx + 1)}
+                          >
+                            ＋
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{ padding: '0.1rem 0.28rem', fontSize: '0.68rem', color: 'var(--danger)' }}
+                            title="刪除此列"
+                            disabled={rows.length <= 1}
+                            onClick={() => deleteRowAt(rIdx)}
+                          >
+                            －
+                          </button>
+                        </div>
+                      </div>
                     </td>
-                  ))}
-                </tr>
-              ))}
+                    {row.map((cell, cIdx) => {
+                      const isFormula = cell.trim().startsWith('=');
+                      const evalVal = evaluated.rows[rIdx]?.[cIdx] ?? '';
+                      return (
+                        <td
+                          key={`c-${rIdx}-${cIdx}`}
+                          style={{
+                            padding: '0.35rem',
+                            borderBottom: '1px solid var(--border-color)',
+                            borderRight: '1px solid var(--border-color)',
+                            verticalAlign: 'top',
+                          }}
+                        >
+                          <input
+                            type="text"
+                            className="input-field"
+                            value={cell}
+                            onFocus={() => setFocusedCell({ row: rIdx + 1, col: cIdx })}
+                            onChange={(e) => handleCellChange(rIdx, cIdx, e.target.value)}
+                            placeholder={`${colIndexToLetters(cIdx)}${excelRowNum}`}
+                            style={{ padding: '0.35rem 0.5rem', fontSize: '0.84rem' }}
+                          />
+                          {isFormula && (
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 600,
+                                marginTop: '0.2rem',
+                                color: isFormulaErrorText(evalVal) ? 'var(--danger)' : 'var(--success)',
+                                padding: '0 0.25rem',
+                              }}
+                            >
+                              = {evalVal}
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

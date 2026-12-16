@@ -308,3 +308,376 @@ export function deleteTableColumn(
     rows: table.rows.map((row) => row.filter((_, i) => i !== idx)),
   };
 }
+
+// ============================================================
+// Excel-like Formula Evaluator (A1 notation + T1!A1 cross-table)
+// ============================================================
+
+export function colIndexToLetters(idx: number): string {
+  let n = idx;
+  let res = '';
+  while (n >= 0) {
+    res = String.fromCharCode((n % 26) + 65) + res;
+    n = Math.floor(n / 26) - 1;
+  }
+  return res;
+}
+
+export function lettersToColIndex(letters: string): number {
+  const upper = letters.toUpperCase();
+  let col = 0;
+  for (let i = 0; i < upper.length; i++) {
+    col = col * 26 + (upper.charCodeAt(i) - 64);
+  }
+  return col - 1;
+}
+
+function parseNumericCell(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const cleaned = trimmed.replace(/^(?:NT\$|US\$|\$|￥|¥)\s*/i, '').replace(/,/g, '');
+  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(cleaned)) return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : null;
+}
+
+function formatFormulaNumber(val: number): string {
+  if (!Number.isFinite(val)) return '#ERR!';
+  const rounded = Number(val.toFixed(6));
+  return Object.is(rounded, -0) ? '0' : String(rounded);
+}
+
+class FormulaError extends Error {
+  code: '#CYCLE!' | '#DIV/0!' | '#REF!' | '#ERR!';
+  constructor(code: '#CYCLE!' | '#DIV/0!' | '#REF!' | '#ERR!') {
+    super(code);
+    this.code = code;
+  }
+}
+
+export function evaluateTableGrid(
+  headers: string[],
+  rows: string[][],
+  allTables?: Array<{ headers: string[]; rows: string[][] }>,
+  currentTableIndex: number = 0
+): { headers: string[]; rows: string[][] } {
+  const tablesData: string[][][] = (
+    allTables && allTables.length > 0
+      ? allTables.map((t, idx) =>
+          idx === currentTableIndex
+            ? [headers.map((c) => c), ...rows.map((r) => [...r])]
+            : [t.headers.map((c) => c), ...t.rows.map((r) => [...r])]
+        )
+      : [[headers.map((c) => c), ...rows.map((r) => [...r])]]
+  );
+
+  const safeTableIdx =
+    currentTableIndex >= 0 && currentTableIndex < tablesData.length ? currentTableIndex : 0;
+
+  const memo = new Map<string, string>();
+  const visiting = new Set<string>();
+
+  const getCellRaw = (tIdx: number, rIdx: number, cIdx: number): string => {
+    const tbl = tablesData[tIdx];
+    if (!tbl || rIdx < 0 || rIdx >= tbl.length) {
+      throw new FormulaError('#REF!');
+    }
+    const row = tbl[rIdx];
+    if (!row || cIdx < 0 || cIdx >= row.length) {
+      throw new FormulaError('#REF!');
+    }
+    return row[cIdx] ?? '';
+  };
+
+  const resolveCellValue = (tIdx: number, rIdx: number, cIdx: number): string => {
+    const key = `${tIdx}:${rIdx}:${cIdx}`;
+    if (memo.has(key)) return memo.get(key)!;
+    if (visiting.has(key)) throw new FormulaError('#CYCLE!');
+
+    const raw = getCellRaw(tIdx, rIdx, cIdx);
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('=')) {
+      memo.set(key, raw);
+      return raw;
+    }
+
+    visiting.add(key);
+    try {
+      const expr = trimmed.slice(1).trim();
+      if (!expr) {
+        memo.set(key, '');
+        return '';
+      }
+      const val = evalFormulaExpression(expr, tIdx);
+      const formatted = formatFormulaNumber(val);
+      memo.set(key, formatted);
+      return formatted;
+    } catch (err) {
+      const code = err instanceof FormulaError ? err.code : '#ERR!';
+      memo.set(key, code);
+      return code;
+    } finally {
+      visiting.delete(key);
+    }
+  };
+
+  const resolveCellNumber = (tIdx: number, rIdx: number, cIdx: number): number => {
+    const val = resolveCellValue(tIdx, rIdx, cIdx);
+    if (val === '#CYCLE!' || val === '#DIV/0!' || val === '#REF!' || val === '#ERR!') {
+      throw new FormulaError(val);
+    }
+    const num = parseNumericCell(val);
+    return num ?? 0;
+  };
+
+  const resolveRangeNumbers = (
+    tIdx: number,
+    startCol: number,
+    startRow: number,
+    endCol: number,
+    endRow: number
+  ): number[] => {
+    const rMin = Math.min(startRow, endRow);
+    const rMax = Math.max(startRow, endRow);
+    const cMin = Math.min(startCol, endCol);
+    const cMax = Math.max(startCol, endCol);
+    const nums: number[] = [];
+    for (let r = rMin; r <= rMax; r++) {
+      for (let c = cMin; c <= cMax; c++) {
+        const val = resolveCellValue(tIdx, r, c);
+        if (val === '#CYCLE!' || val === '#DIV/0!' || val === '#REF!' || val === '#ERR!') {
+          throw new FormulaError(val);
+        }
+        const n = parseNumericCell(val);
+        if (n !== null) {
+          nums.push(n);
+        }
+      }
+    }
+    return nums;
+  };
+
+  const evalFormulaExpression = (expr: string, defaultTableIdx: number): number => {
+    let pos = 0;
+
+    const skipWs = () => {
+      while (pos < expr.length && /\s/.test(expr[pos])) pos++;
+    };
+
+    const parseExpression = (): number => {
+      let left = parseTerm();
+      skipWs();
+      while (pos < expr.length && (expr[pos] === '+' || expr[pos] === '-')) {
+        const op = expr[pos++];
+        const right = parseTerm();
+        left = op === '+' ? left + right : left - right;
+        skipWs();
+      }
+      return left;
+    };
+
+    const parseTerm = (): number => {
+      let left = parseUnary();
+      skipWs();
+      while (pos < expr.length && (expr[pos] === '*' || expr[pos] === '/')) {
+        const op = expr[pos++];
+        const right = parseUnary();
+        if (op === '/') {
+          if (right === 0) throw new FormulaError('#DIV/0!');
+          left = left / right;
+        } else {
+          left = left * right;
+        }
+        skipWs();
+      }
+      return left;
+    };
+
+    const parseUnary = (): number => {
+      skipWs();
+      if (expr[pos] === '+') {
+        pos++;
+        return parseUnary();
+      }
+      if (expr[pos] === '-') {
+        pos++;
+        return -parseUnary();
+      }
+      return parsePrimary();
+    };
+
+    const parseRefOrRange = (
+      tokenStart: number
+    ): {
+      tIdx: number;
+      startCol: number;
+      startRow: number;
+      endCol?: number;
+      endRow?: number;
+    } | null => {
+      const slice = expr.slice(tokenStart);
+      const rangeMatch = slice.match(
+        /^(?:T(\d+)!)?([A-Za-z]+)(\d+):(?:T(\d+)!)?([A-Za-z]+)(\d+)/i
+      );
+      if (rangeMatch) {
+        const tIdx = rangeMatch[1] ? parseInt(rangeMatch[1], 10) - 1 : defaultTableIdx;
+        if (tIdx < 0 || tIdx >= tablesData.length) throw new FormulaError('#REF!');
+        pos = tokenStart + rangeMatch[0].length;
+        return {
+          tIdx,
+          startCol: lettersToColIndex(rangeMatch[2]),
+          startRow: parseInt(rangeMatch[3], 10) - 1,
+          endCol: lettersToColIndex(rangeMatch[5]),
+          endRow: parseInt(rangeMatch[6], 10) - 1,
+        };
+      }
+      const cellMatch = slice.match(/^(?:T(\d+)!)?([A-Za-z]+)(\d+)/i);
+      if (cellMatch) {
+        const tIdx = cellMatch[1] ? parseInt(cellMatch[1], 10) - 1 : defaultTableIdx;
+        if (tIdx < 0 || tIdx >= tablesData.length) throw new FormulaError('#REF!');
+        pos = tokenStart + cellMatch[0].length;
+        return {
+          tIdx,
+          startCol: lettersToColIndex(cellMatch[2]),
+          startRow: parseInt(cellMatch[3], 10) - 1,
+        };
+      }
+      return null;
+    };
+
+    const parseFunctionArgsAsNumbers = (): number[] => {
+      const values: number[] = [];
+      skipWs();
+      if (expr[pos] === ')') {
+        pos++;
+        return values;
+      }
+      while (pos < expr.length) {
+        skipWs();
+        const savedPos = pos;
+        const ref = parseRefOrRange(pos);
+        skipWs();
+        if (
+          ref &&
+          ref.endCol !== undefined &&
+          ref.endRow !== undefined &&
+          (expr[pos] === ',' || expr[pos] === ')')
+        ) {
+          values.push(
+            ...resolveRangeNumbers(ref.tIdx, ref.startCol, ref.startRow, ref.endCol, ref.endRow)
+          );
+        } else {
+          pos = savedPos;
+          values.push(parseExpression());
+        }
+        skipWs();
+        if (expr[pos] === ',') {
+          pos++;
+          continue;
+        }
+        if (expr[pos] === ')') {
+          pos++;
+          break;
+        }
+        throw new FormulaError('#ERR!');
+      }
+      return values;
+    };
+
+    const parsePrimary = (): number => {
+      skipWs();
+      if (pos >= expr.length) throw new FormulaError('#ERR!');
+
+      if (expr[pos] === '(') {
+        pos++;
+        const val = parseExpression();
+        skipWs();
+        if (expr[pos] !== ')') throw new FormulaError('#ERR!');
+        pos++;
+        return val;
+      }
+
+      const numMatch = expr.slice(pos).match(/^(?:\d+\.?\d*|\.\d+)/);
+      if (numMatch) {
+        pos += numMatch[0].length;
+        return Number(numMatch[0]);
+      }
+
+      const fnMatch = expr.slice(pos).match(/^([A-Za-z]+)\s*\(/);
+      if (fnMatch) {
+        const fnName = fnMatch[1].toUpperCase();
+        pos += fnMatch[0].length;
+        const args = parseFunctionArgsAsNumbers();
+        switch (fnName) {
+          case 'SUM':
+            return args.reduce((acc, n) => acc + n, 0);
+          case 'AVERAGE':
+          case 'AVG':
+            if (args.length === 0) throw new FormulaError('#DIV/0!');
+            return args.reduce((acc, n) => acc + n, 0) / args.length;
+          case 'MIN':
+            return args.length === 0 ? 0 : Math.min(...args);
+          case 'MAX':
+            return args.length === 0 ? 0 : Math.max(...args);
+          case 'COUNT':
+            return args.length;
+          case 'ROUND': {
+            if (args.length < 1 || args.length > 2) throw new FormulaError('#ERR!');
+            const digits = args.length === 2 ? Math.trunc(args[1]) : 0;
+            const factor = Math.pow(10, digits);
+            return Math.round(args[0] * factor) / factor;
+          }
+          default:
+            throw new FormulaError('#ERR!');
+        }
+      }
+
+      const ref = parseRefOrRange(pos);
+      if (ref && ref.endCol === undefined) {
+        return resolveCellNumber(ref.tIdx, ref.startRow, ref.startCol);
+      }
+
+      throw new FormulaError('#ERR!');
+    };
+
+    const result = parseExpression();
+    skipWs();
+    if (pos < expr.length) throw new FormulaError('#ERR!');
+    return result;
+  };
+
+  const targetGrid = tablesData[safeTableIdx];
+  const evalHeaders = (targetGrid[0] || []).map((_, cIdx) =>
+    resolveCellValue(safeTableIdx, 0, cIdx)
+  );
+  const evalRows = targetGrid.slice(1).map((row, rOffset) =>
+    row.map((_, cIdx) => resolveCellValue(safeTableIdx, rOffset + 1, cIdx))
+  );
+
+  return { headers: evalHeaders, rows: evalRows };
+}
+
+export function evaluateMarkdownTableFormulas(markdown: string): string {
+  const tables = findAllMarkdownTables(markdown);
+  if (tables.length === 0) return markdown;
+
+  const hasAnyFormula = tables.some(
+    (t) =>
+      t.headers.some((h) => h.trim().startsWith('=')) ||
+      t.rows.some((r) => r.some((c) => c.trim().startsWith('=')))
+  );
+  if (!hasAnyFormula) return markdown;
+
+  const lines = markdown.split(/\r?\n/);
+  for (let i = tables.length - 1; i >= 0; i--) {
+    const t = tables[i];
+    const evaluated = evaluateTableGrid(t.headers, t.rows, tables, i);
+    const serialized = serializeMarkdownTable(
+      evaluated.headers,
+      t.alignments,
+      evaluated.rows
+    );
+    lines.splice(t.startLine, t.endLine - t.startLine + 1, ...serialized.split(/\r?\n/));
+  }
+  return lines.join('\n');
+}
