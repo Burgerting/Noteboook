@@ -1,7 +1,31 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { getNoteContent, syncNote, loadCachedNoteContent } from '../../lib/notesSync';
+import {
+  getNoteContent,
+  syncNote,
+  loadCachedNoteContent,
+  saveCachedNoteContent,
+  loadNoteDraft,
+  saveNoteDraft,
+  clearNoteDraft,
+  getPendingNoteSync,
+  queuePendingNoteSync,
+  removePendingNoteSync,
+  NOTE_SYNC_EVENT,
+} from '../../lib/notesSync';
 import type { NoteItem, NoteMetaEntry } from '../../lib/notesSync';
+import {
+  findAllMarkdownTables,
+  findTableAtOffset,
+  serializeMarkdownTable,
+  replaceTableInMarkdown,
+  createEmptyMarkdownTable,
+  insertTableRow,
+  deleteTableRow,
+  insertTableColumn,
+  deleteTableColumn,
+} from '../../lib/markdownTable';
+import TableEditorModal from './TableEditorModal';
 import { createFile, readFileAsObjectUrl } from '../../lib/drive';
 import { Save, Loader2, Image as ImageIcon, CheckCircle, List, ListOrdered, CheckSquare, Edit3, Eye, Pin, Bold, Italic, Heading2, Link as LinkIcon, Table, Code2, Download, Printer, Share2, Tag, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -193,6 +217,11 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<'idle' | 'synced' | 'offline_saved'>('idle');
+  const [hasPendingSync, setHasPendingSync] = useState<boolean>(() => Boolean(getPendingNoteSync(note.id)));
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const [shareFeedback, setShareFeedback] = useState('');
   const [newTagText, setNewTagText] = useState('');
   const [lastSavedAt, setLastSavedAt] = useState<string>(() =>
@@ -200,27 +229,76 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
   );
   const [mode, setMode] = useState<'edit' | 'preview'>('preview');
   const [offlineMissingCache, setOfflineMissingCache] = useState(false);
+
+  const [showTablePicker, setShowTablePicker] = useState(false);
+  const [hoverTableSize, setHoverTableSize] = useState<{ cols: number; rows: number }>({ cols: 3, rows: 3 });
+  const [customTableCols, setCustomTableCols] = useState(3);
+  const [customTableRows, setCustomTableRows] = useState(3);
+  const [cursorOffset, setCursorOffset] = useState(0);
+  const [editingTableIndex, setEditingTableIndex] = useState<number | null>(null);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tablePickerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef('');
+  const originalContentRef = useRef('');
+  const serverBaseContentRef = useRef('');
+  const hasUserEditedRef = useRef(false);
+
+  originalContentRef.current = originalContent;
+
+  const updateLocalContent = (next: string) => {
+    hasUserEditedRef.current = true;
+    contentRef.current = next;
+    setContent(next);
+    if (next !== originalContentRef.current) {
+      saveNoteDraft(note.id, next);
+    } else {
+      clearNoteDraft(note.id);
+    }
+  };
 
   const updateImageWidth = (oldUrl: string, newUrl: string) => {
-    setContent((prev) => {
-      const updated = prev.split(oldUrl).join(newUrl);
-      setTimeout(() => handleSave(updated), 0);
-      return updated;
-    });
+    const updated = contentRef.current.split(oldUrl).join(newUrl);
+    updateLocalContent(updated);
+    window.setTimeout(() => handleSave(updated), 0);
   };
 
   useEffect(() => {
     let isMounted = true;
+    hasUserEditedRef.current = false;
+    setSaveFeedback('idle');
+    setIsSuccess(false);
+
     const loadContent = async () => {
       if (!token) return;
       setOfflineMissingCache(false);
+      const pending = getPendingNoteSync(note.id);
+      const draft = loadNoteDraft(note.id);
       const cached = loadCachedNoteContent(note.id);
-      if (cached !== null) {
+
+      setHasPendingSync(Boolean(pending));
+
+      if (draft !== null) {
+        const baseline = pending ? pending.localContent : (cached ?? '');
+        contentRef.current = draft;
+        setContent(draft);
+        setOriginalContent(baseline);
+        serverBaseContentRef.current = pending ? pending.baseContent : (cached ?? '');
+        setLastSavedAt(note.modifiedTime ? new Date(note.modifiedTime).toLocaleTimeString('zh-TW', { hour12: false }) : '');
+        setIsLoading(false);
+      } else if (pending !== null) {
+        contentRef.current = pending.localContent;
+        setContent(pending.localContent);
+        setOriginalContent(pending.localContent);
+        serverBaseContentRef.current = pending.baseContent;
+        setLastSavedAt(new Date(pending.updatedAt).toLocaleTimeString('zh-TW', { hour12: false }));
+        setIsLoading(false);
+      } else if (cached !== null) {
+        contentRef.current = cached;
         setContent(cached);
         setOriginalContent(cached);
+        serverBaseContentRef.current = cached;
         setLastSavedAt(note.modifiedTime ? new Date(note.modifiedTime).toLocaleTimeString('zh-TW', { hour12: false }) : '');
         setIsLoading(false);
       } else {
@@ -228,7 +306,7 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
       }
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        if (cached === null && isMounted) {
+        if (cached === null && pending === null && draft === null && isMounted) {
           setOfflineMissingCache(true);
         }
         if (isMounted) setIsLoading(false);
@@ -236,27 +314,37 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
       }
 
       try {
-        const text = await getNoteContent(token, note.id);
-        if (isMounted) {
-          setOfflineMissingCache(false);
-          setContent(text);
-          setOriginalContent(text);
+        const serverText = await getNoteContent(token, note.id);
+        if (!isMounted) return;
+        setOfflineMissingCache(false);
+
+        const currentPending = getPendingNoteSync(note.id);
+        const currentDraft = loadNoteDraft(note.id);
+
+        if (!currentPending) {
+          serverBaseContentRef.current = serverText;
+        }
+
+        if (!hasUserEditedRef.current && !currentPending && currentDraft === null) {
+          contentRef.current = serverText;
+          setContent(serverText);
+          setOriginalContent(serverText);
           setLastSavedAt(note.modifiedTime ? new Date(note.modifiedTime).toLocaleTimeString('zh-TW', { hour12: false }) : '');
-          onNoteContentChange?.(note.id, text, note.modifiedTime);
+          onNoteContentChange?.(note.id, serverText, note.modifiedTime);
           if (folderId) {
             updateWidgetNoteContent({
               noteId: note.id,
               folderId,
               folderName,
               title: note.name,
-              content: text,
+              content: serverText,
               modifiedTime: note.modifiedTime,
             });
           }
         }
       } catch (e) {
         console.error('Failed to load note content', e);
-        if (cached === null && typeof navigator !== 'undefined' && !navigator.onLine && isMounted) {
+        if (cached === null && pending === null && draft === null && typeof navigator !== 'undefined' && !navigator.onLine && isMounted) {
           setOfflineMissingCache(true);
         }
       } finally {
@@ -267,15 +355,69 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
     return () => { isMounted = false; };
   }, [note.id, token]);
 
-  const handleSave = async (contentToSave = content) => {
-    if (!token) return;
+  const handleSave = async (contentToSave = contentRef.current) => {
+    if (!token || isSaving) return;
     setIsSaving(true);
     setIsSuccess(false);
-    
+
+    // Always persist to local cache & widget first so local state is never lost
+    saveCachedNoteContent(note.id, contentToSave);
+    onNoteContentChange?.(note.id, contentToSave);
+    if (folderId) {
+      updateWidgetNoteContent({
+        noteId: note.id,
+        folderId,
+        folderName,
+        title: note.name,
+        content: contentToSave,
+        modifiedTime: new Date().toISOString(),
+      });
+    }
+
+    const existingPending = getPendingNoteSync(note.id);
+    const baseContent = existingPending?.baseContent ?? serverBaseContentRef.current ?? originalContentRef.current;
+
+    const saveOfflineToQueue = () => {
+      queuePendingNoteSync({
+        noteId: note.id,
+        folderId: folderId || '',
+        baseContent,
+        localContent: contentToSave,
+        updatedAt: new Date().toISOString(),
+      });
+      if (contentRef.current === contentToSave) {
+        clearNoteDraft(note.id);
+      }
+      setOriginalContent(contentToSave);
+      setHasPendingSync(true);
+      setSaveFeedback('offline_saved');
+      setIsSuccess(true);
+      window.setTimeout(() => setIsSuccess(false), 3000);
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      saveOfflineToQueue();
+      setIsSaving(false);
+      return;
+    }
+
     try {
-      const { mergedContent, serverModifiedTime } = await syncNote(token, note.id, originalContent, contentToSave);
-      setContent(mergedContent);
-      setOriginalContent(mergedContent);
+      const { mergedContent, serverModifiedTime } = await syncNote(token, note.id, baseContent, contentToSave);
+      removePendingNoteSync(note.id);
+      serverBaseContentRef.current = mergedContent;
+
+      if (contentRef.current === contentToSave) {
+        contentRef.current = mergedContent;
+        setContent(mergedContent);
+        setOriginalContent(mergedContent);
+        clearNoteDraft(note.id);
+      } else {
+        // User kept typing while save was in flight: preserve newer local edits
+        setOriginalContent(mergedContent);
+        saveNoteDraft(note.id, contentRef.current);
+      }
+
+      setHasPendingSync(false);
       setLastSavedAt(new Date(serverModifiedTime || Date.now()).toLocaleTimeString('zh-TW', { hour12: false }));
       onNoteContentChange?.(note.id, mergedContent, serverModifiedTime);
       if (folderId) {
@@ -288,25 +430,88 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
           modifiedTime: serverModifiedTime,
         });
       }
+      setSaveFeedback('synced');
       setIsSuccess(true);
-      setTimeout(() => setIsSuccess(false), 3000);
+      window.setTimeout(() => setIsSuccess(false), 3000);
     } catch (e) {
-      console.error('Sync failed', e);
-      alert('同步筆記失敗，請檢查控制台獲取詳細資訊。');
+      console.warn('Cloud sync failed, queued locally for auto-sync on reconnect:', e);
+      saveOfflineToQueue();
     } finally {
       setIsSaving(false);
     }
   };
 
-  // Debounced auto-save after 1.5s of inactivity
+  // Track online/offline & background auto-sync completion events
   useEffect(() => {
-    if (isLoading || isSaving || !token || content === originalContent) return;
-    const timer = window.setTimeout(() => {
-      handleSave(content);
-    }, 1500);
-    return () => window.clearTimeout(timer);
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    const handleSyncEvent = (e: Event) => {
+      const detail = (e as CustomEvent).detail as {
+        type?: string;
+        noteId?: string;
+        mergedContent?: string;
+        serverModifiedTime?: string;
+      } | undefined;
+      if (!detail || detail.noteId !== note.id) return;
+
+      if (detail.type === 'queued') {
+        setHasPendingSync(true);
+      } else if (detail.type === 'removed') {
+        setHasPendingSync(false);
+      } else if (detail.type === 'synced' && typeof detail.mergedContent === 'string') {
+        serverBaseContentRef.current = detail.mergedContent;
+        setHasPendingSync(Boolean(getPendingNoteSync(note.id)));
+        setLastSavedAt(
+          new Date(detail.serverModifiedTime || Date.now()).toLocaleTimeString('zh-TW', { hour12: false })
+        );
+        setSaveFeedback('synced');
+        if (contentRef.current === originalContentRef.current) {
+          contentRef.current = detail.mergedContent;
+          setContent(detail.mergedContent);
+          setOriginalContent(detail.mergedContent);
+          clearNoteDraft(note.id);
+        } else {
+          setOriginalContent(detail.mergedContent);
+        }
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener(NOTE_SYNC_EVENT, handleSyncEvent);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener(NOTE_SYNC_EVENT, handleSyncEvent);
+    };
+  }, [note.id]);
+
+  // Ctrl+S / Cmd+S manual save shortcut
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (contentRef.current !== originalContentRef.current || getPendingNoteSync(note.id)) {
+          void handleSave(contentRef.current);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [content, originalContent, isLoading, isSaving, token, note.id]);
+  }, [note.id, token, folderId]);
+
+  // Close table picker when clicking outside
+  useEffect(() => {
+    if (!showTablePicker) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (tablePickerRef.current && !tablePickerRef.current.contains(e.target as Node)) {
+        setShowTablePicker(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [showTablePicker]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -318,10 +523,10 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
       const imageUrl = `https://drive.google.com/uc?id=${driveFile.id}`;
       const imageMarkdown = `\n![${file.name}](${imageUrl})\n`;
       
-      const cursorPosition = textareaRef.current?.selectionStart || content.length;
-      const newContent = content.slice(0, cursorPosition) + imageMarkdown + content.slice(cursorPosition);
+      const cursorPosition = textareaRef.current?.selectionStart || contentRef.current.length;
+      const newContent = contentRef.current.slice(0, cursorPosition) + imageMarkdown + contentRef.current.slice(cursorPosition);
       
-      setContent(newContent);
+      updateLocalContent(newContent);
     } catch (err) {
       console.error(err);
       alert('圖片上傳失敗');
@@ -335,22 +540,25 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
     setMode('edit');
     setTimeout(() => {
       const textarea = textareaRef.current;
+      const current = contentRef.current;
       if (!textarea) {
-        setContent(content + '\n' + prefix);
+        updateLocalContent(current + '\n' + prefix);
         return;
       }
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
-      const before = content.substring(0, start);
+      const before = current.substring(0, start);
       const needsNewline = before.length > 0 && !before.endsWith('\n');
       const actualPrefix = (needsNewline ? '\n' : '') + prefix;
       
-      const newContent = before + actualPrefix + content.substring(end);
-      setContent(newContent);
+      const newContent = before + actualPrefix + current.substring(end);
+      updateLocalContent(newContent);
       
       setTimeout(() => {
         textarea.focus();
-        textarea.setSelectionRange(start + actualPrefix.length, start + actualPrefix.length);
+        const nextPos = start + actualPrefix.length;
+        textarea.setSelectionRange(nextPos, nextPos);
+        setCursorOffset(nextPos);
       }, 0);
     }, 50);
   };
@@ -359,20 +567,43 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
     setMode('edit');
     setTimeout(() => {
       const textarea = textareaRef.current;
+      const current = contentRef.current;
       if (!textarea) {
-        setContent(content + beforeToken + placeholder + afterToken);
+        updateLocalContent(current + beforeToken + placeholder + afterToken);
         return;
       }
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
-      const selected = content.substring(start, end) || placeholder;
-      const next = content.substring(0, start) + beforeToken + selected + afterToken + content.substring(end);
-      setContent(next);
+      const selected = current.substring(start, end) || placeholder;
+      const next = current.substring(0, start) + beforeToken + selected + afterToken + current.substring(end);
+      updateLocalContent(next);
       setTimeout(() => {
         textarea.focus();
         textarea.setSelectionRange(start + beforeToken.length, start + beforeToken.length + selected.length);
+        setCursorOffset(start + beforeToken.length + selected.length);
       }, 0);
     }, 50);
+  };
+
+  const insertTableBySize = (cols: number, totalRows: number) => {
+    const md = createEmptyMarkdownTable(cols, totalRows) + '\n';
+    setShowTablePicker(false);
+    insertText(md);
+  };
+
+  const applyActiveTableEdit = (
+    mutator: (
+      table: NonNullable<ReturnType<typeof findTableAtOffset>>['table'],
+      rowIndex: number,
+      colIndex: number
+    ) => { headers: string[]; alignments: string[]; rows: string[][] }
+  ) => {
+    const info = findTableAtOffset(contentRef.current, cursorOffset);
+    if (!info) return;
+    const mutated = mutator(info.table, info.rowIndex, info.colIndex);
+    const serialized = serializeMarkdownTable(mutated.headers, mutated.alignments, mutated.rows);
+    const updated = replaceTableInMarkdown(contentRef.current, info.table, serialized);
+    updateLocalContent(updated);
   };
 
   const handleExportMarkdown = () => {
@@ -454,7 +685,7 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
     });
 
     if (replaced) {
-      setContent(newContent);
+      updateLocalContent(newContent);
       handleSave(newContent);
     } else {
       console.error('Checkbox replacement failed. Index out of bounds.');
@@ -477,10 +708,10 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
           const imageUrl = `https://drive.google.com/uc?id=${driveFile.id}`;
           const imageMarkdown = `\n![${file.name || 'image'}](${imageUrl})\n`;
           
-          const cursorPosition = textareaRef.current?.selectionStart || content.length;
-          const newContent = content.slice(0, cursorPosition) + imageMarkdown + content.slice(cursorPosition);
+          const cursorPosition = textareaRef.current?.selectionStart || contentRef.current.length;
+          const newContent = contentRef.current.slice(0, cursorPosition) + imageMarkdown + contentRef.current.slice(cursorPosition);
           
-          setContent(newContent);
+          updateLocalContent(newContent);
           handleSave(newContent);
         } catch (err) {
           console.error(err);
@@ -506,6 +737,9 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
   const todoMatches = Array.from(content.matchAll(/^\s*(?:>\s*)*(?:[*+-]|\d+\.)\s+\[([ xX])\]/gm));
   const todoTotal = todoMatches.length;
   const todoDone = todoMatches.filter(m => m[1].toLowerCase() === 'x').length;
+  const activeTableInfo = mode === 'edit' ? findTableAtOffset(content, cursorOffset) : null;
+  const allTables = editingTableIndex !== null ? findAllMarkdownTables(content) : [];
+  const modalTargetTable = editingTableIndex !== null ? allTables[editingTableIndex] ?? null : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -521,7 +755,23 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
               </span>
             )}
             <span>
-              {isSaving ? '自動儲存中...' : isDirty ? '有未儲存變更（即將自動儲存）' : lastSavedAt ? `已儲存 ${lastSavedAt}` : '已同步'}
+              {isSaving ? (
+                '同步雲端中...'
+              ) : isDirty ? (
+                <span style={{ color: 'var(--warning)', fontWeight: 600 }}>
+                  未儲存變更（已暫存本機草稿，按儲存或 Ctrl+S 上傳）
+                </span>
+              ) : hasPendingSync ? (
+                <span style={{ padding: '1px 7px', borderRadius: '999px', backgroundColor: 'var(--accent-gold-soft)', color: 'var(--warning)', fontWeight: 600 }}>
+                  已存本機（連網後自動同步）
+                </span>
+              ) : saveFeedback === 'offline_saved' ? (
+                '已暫存本機'
+              ) : lastSavedAt ? (
+                `已同步 ${lastSavedAt}`
+              ) : (
+                '已同步'
+              )}
             </span>
           </div>
         </div>
@@ -561,9 +811,100 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
             <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => wrapSelection('[', '](https://)', '連結文字')} title="插入連結">
               <LinkIcon size={15} />
             </button>
-            <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => insertText('| 欄位1 | 欄位2 |\n| --- | --- |\n| 內容1 | 內容2 |\n')} title="插入表格">
-              <Table size={15} />
-            </button>
+            <div ref={tablePickerRef} style={{ position: 'relative', display: 'inline-flex' }}>
+              <button
+                type="button"
+                className={`btn ${showTablePicker ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ padding: '0.36rem' }}
+                onClick={() => setShowTablePicker((prev) => !prev)}
+                title="插入表格（自選大小）"
+              >
+                <Table size={15} />
+              </button>
+              {showTablePicker && (
+                <div className="table-picker-popover">
+                  <div style={{ fontSize: '0.78rem', fontWeight: 600, marginBottom: '0.4rem', color: 'var(--text-primary)' }}>
+                    插入表格：{hoverTableSize.cols} 欄 × {hoverTableSize.rows} 列（含表頭）
+                  </div>
+                  <div
+                    className="table-picker-grid"
+                    onMouseLeave={() => setHoverTableSize({ cols: customTableCols, rows: customTableRows })}
+                  >
+                    {Array.from({ length: 8 }, (_, rIdx) =>
+                      Array.from({ length: 8 }, (_, cIdx) => {
+                        const r = rIdx + 1;
+                        const c = cIdx + 1;
+                        const active = r <= hoverTableSize.rows && c <= hoverTableSize.cols;
+                        return (
+                          <button
+                            key={`${r}-${c}`}
+                            type="button"
+                            className={`table-picker-cell ${active ? 'is-active' : ''}`}
+                            aria-label={`${c} 欄 ${r} 列`}
+                            onMouseEnter={() => {
+                              setHoverTableSize({ cols: c, rows: r });
+                              setCustomTableCols(c);
+                              setCustomTableRows(r);
+                            }}
+                            onClick={() => insertTableBySize(c, r)}
+                          />
+                        );
+                      })
+                    )}
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      marginTop: '0.55rem',
+                      paddingTop: '0.45rem',
+                      borderTop: '1px solid var(--border-color)',
+                      fontSize: '0.75rem',
+                    }}
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      className="input-field"
+                      value={customTableCols}
+                      onChange={(e) => {
+                        const v = Math.max(1, Math.min(20, Number(e.target.value) || 1));
+                        setCustomTableCols(v);
+                        setHoverTableSize({ cols: v, rows: customTableRows });
+                      }}
+                      style={{ width: '48px', padding: '0.2rem 0.35rem', fontSize: '0.75rem' }}
+                      aria-label="表格欄數"
+                    />
+                    <span>欄 ×</span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={50}
+                      className="input-field"
+                      value={customTableRows}
+                      onChange={(e) => {
+                        const v = Math.max(2, Math.min(50, Number(e.target.value) || 2));
+                        setCustomTableRows(v);
+                        setHoverTableSize({ cols: customTableCols, rows: v });
+                      }}
+                      style={{ width: '48px', padding: '0.2rem 0.35rem', fontSize: '0.75rem' }}
+                      aria-label="表格列數"
+                    />
+                    <span>列</span>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ padding: '0.2rem 0.5rem', fontSize: '0.74rem', marginLeft: 'auto' }}
+                      onClick={() => insertTableBySize(customTableCols, customTableRows)}
+                    >
+                      插入
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
             <button className="btn btn-ghost" style={{ padding: '0.36rem' }} onClick={() => wrapSelection('```\n', '\n```', '程式碼')} title="程式碼區塊">
               <Code2 size={15} />
             </button>
@@ -596,9 +937,23 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
             </button>
           )}
           
-          <button className={`btn ${isDirty ? 'btn-primary' : 'btn-ghost'}`} onClick={() => handleSave()} disabled={isSaving || (!isDirty && !isSuccess)}>
+          <button
+            className={`btn ${isDirty || hasPendingSync ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => handleSave()}
+            disabled={isSaving || (!isDirty && !hasPendingSync && !isSuccess)}
+          >
             {isSaving ? <Loader2 size={18} className="animate-spin" /> : isSuccess ? <CheckCircle size={18} color="var(--success)" /> : <Save size={18} />}
-            {isSaving ? '同步中...' : isSuccess ? '已同步' : '儲存'}
+            {isSaving
+              ? '同步中...'
+              : isSuccess && !isDirty
+              ? hasPendingSync
+                ? '已暫存本機'
+                : '已同步'
+              : !isOnline
+              ? '存本機'
+              : !isDirty && hasPendingSync
+              ? '立即同步'
+              : '儲存'}
           </button>
         </div>
       </div>
@@ -689,26 +1044,124 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
             目前為離線模式，此篇筆記尚未快取。請於連網狀態下開啟過一次，之後即可離線瀏覽。
           </div>
         ) : mode === 'edit' ? (
-          <textarea
-            ref={textareaRef}
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            onPaste={handlePaste}
-            style={{
-              width: '100%',
-              height: '100%',
-              resize: 'none',
-              border: 'none',
-              background: 'transparent',
-              color: 'inherit',
-              padding: '1.5rem',
-              fontFamily: 'monospace',
-              fontSize: '1rem',
-              lineHeight: 1.6,
-              outline: 'none'
-            }}
-            placeholder="開始輸入您的筆記 (支援 Markdown 語法，您可以直接 Ctrl+V 貼上圖片)..."
-          />
+          <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            {activeTableInfo && (
+              <div className="note-table-toolbar">
+                <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--accent-primary)' }}>
+                  表格工具（{activeTableInfo.table.headers.length} 欄 × {activeTableInfo.table.rows.length + 1} 列）
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.2rem 0.45rem', fontSize: '0.74rem', border: '1px solid var(--border-color)' }}
+                  onClick={() =>
+                    applyActiveTableEdit((table, rowIndex) =>
+                      insertTableRow(table, rowIndex < 0 ? 0 : rowIndex)
+                    )
+                  }
+                >
+                  ＋上列
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.2rem 0.45rem', fontSize: '0.74rem', border: '1px solid var(--border-color)' }}
+                  onClick={() =>
+                    applyActiveTableEdit((table, rowIndex) =>
+                      insertTableRow(table, rowIndex < 0 ? 0 : rowIndex + 1)
+                    )
+                  }
+                >
+                  ＋下列
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.2rem 0.45rem', fontSize: '0.74rem', border: '1px solid var(--border-color)', color: 'var(--danger)' }}
+                  disabled={activeTableInfo.table.rows.length <= 1 || activeTableInfo.rowIndex < 0}
+                  onClick={() =>
+                    applyActiveTableEdit((table, rowIndex) =>
+                      deleteTableRow(table, Math.max(0, rowIndex))
+                    )
+                  }
+                >
+                  －刪列
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.2rem 0.45rem', fontSize: '0.74rem', border: '1px solid var(--border-color)' }}
+                  onClick={() =>
+                    applyActiveTableEdit((table, _rowIndex, colIndex) =>
+                      insertTableColumn(table, colIndex)
+                    )
+                  }
+                >
+                  ＋左欄
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.2rem 0.45rem', fontSize: '0.74rem', border: '1px solid var(--border-color)' }}
+                  onClick={() =>
+                    applyActiveTableEdit((table, _rowIndex, colIndex) =>
+                      insertTableColumn(table, colIndex + 1)
+                    )
+                  }
+                >
+                  ＋右欄
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.2rem 0.45rem', fontSize: '0.74rem', border: '1px solid var(--border-color)', color: 'var(--danger)' }}
+                  disabled={activeTableInfo.table.headers.length <= 1}
+                  onClick={() =>
+                    applyActiveTableEdit((table, _rowIndex, colIndex) =>
+                      deleteTableColumn(table, colIndex)
+                    )
+                  }
+                >
+                  －刪欄
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ padding: '0.2rem 0.55rem', fontSize: '0.74rem', marginLeft: 'auto' }}
+                  onClick={() => setEditingTableIndex(activeTableInfo.tableIndex)}
+                >
+                  視覺化編輯表格
+                </button>
+              </div>
+            )}
+            <textarea
+              ref={textareaRef}
+              value={content}
+              onChange={(e) => {
+                updateLocalContent(e.target.value);
+                setCursorOffset(e.target.selectionStart);
+              }}
+              onSelect={(e) => setCursorOffset(e.currentTarget.selectionStart)}
+              onKeyUp={(e) => setCursorOffset(e.currentTarget.selectionStart)}
+              onClick={(e) => setCursorOffset(e.currentTarget.selectionStart)}
+              onPaste={handlePaste}
+              style={{
+                width: '100%',
+                flex: 1,
+                minHeight: 0,
+                resize: 'none',
+                border: 'none',
+                background: 'transparent',
+                color: 'inherit',
+                padding: '1.5rem',
+                fontFamily: 'monospace',
+                fontSize: '1rem',
+                lineHeight: 1.6,
+                outline: 'none'
+              }}
+              placeholder="開始輸入您的筆記 (支援 Markdown 語法，您可以直接 Ctrl+V 貼上圖片；完成後請按「儲存」或 Ctrl+S 上傳)..."
+            />
+          </div>
         ) : (
           <div ref={previewRef} style={{ padding: '1.5rem', lineHeight: 1.6, fontSize: '1rem' }}>
             <ReactMarkdown
@@ -760,6 +1213,35 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
                     {...props} 
                   />
                 ),
+                table: ({ node: _node, children, ...props }) => (
+                  <div className="note-table-wrapper">
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.25rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ padding: '0.18rem 0.5rem', fontSize: '0.72rem', border: '1px solid var(--border-color)' }}
+                        onClick={(e) => {
+                          const wrapper = e.currentTarget.closest('.note-table-wrapper');
+                          const tableEl = wrapper?.querySelector('table');
+                          if (previewRef.current && tableEl) {
+                            const tables = Array.from(previewRef.current.querySelectorAll('table'));
+                            const idx = tables.indexOf(tableEl);
+                            if (idx !== -1) {
+                              setEditingTableIndex(idx);
+                            }
+                          }
+                        }}
+                      >
+                        <Table size={12} /> 編輯表格
+                      </button>
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table className="note-markdown-table" {...props}>
+                        {children}
+                      </table>
+                    </div>
+                  </div>
+                ),
               }}
             >
               {normalizePreviewMarkdown(content) || '*尚未輸入任何內容。*'}
@@ -767,6 +1249,18 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
           </div>
         )}
       </div>
+
+      {modalTargetTable && editingTableIndex !== null && (
+        <TableEditorModal
+          initialTable={modalTargetTable}
+          onClose={() => setEditingTableIndex(null)}
+          onApply={(serialized) => {
+            const updated = replaceTableInMarkdown(contentRef.current, modalTargetTable, serialized);
+            updateLocalContent(updated);
+            setEditingTableIndex(null);
+          }}
+        />
+      )}
     </div>
   );
 }

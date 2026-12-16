@@ -272,3 +272,178 @@ export async function syncNote(
 export async function deleteNote(token: string, fileId: string): Promise<void> {
   await deleteFile(token, fileId);
 }
+
+// 6. Local draft & offline pending-sync queue (never cleared by offline cache toggle)
+export const NOTE_SYNC_EVENT = 'junhouse-notes-sync-updated';
+const PENDING_NOTE_SYNC_KEY = 'junhouse_notes_pending_sync_v1';
+const NOTE_DRAFT_PREFIX = 'junhouse_note_draft_';
+
+export interface PendingNoteSync {
+  noteId: string;
+  folderId: string;
+  baseContent: string;
+  localContent: string;
+  updatedAt: string;
+}
+
+export interface FlushedNoteResult {
+  noteId: string;
+  mergedContent: string;
+  serverModifiedTime: string;
+}
+
+export function loadNoteDraft(noteId: string): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    return localStorage.getItem(`${NOTE_DRAFT_PREFIX}${noteId}`);
+  } catch {
+    return null;
+  }
+}
+
+export function saveNoteDraft(noteId: string, content: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(`${NOTE_DRAFT_PREFIX}${noteId}`, content);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearNoteDraft(noteId: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(`${NOTE_DRAFT_PREFIX}${noteId}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadPendingNoteSyncMap(): Record<string, PendingNoteSync> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(PENDING_NOTE_SYNC_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function savePendingNoteSyncMap(map: Record<string, PendingNoteSync>): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(PENDING_NOTE_SYNC_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getPendingNoteSync(noteId: string): PendingNoteSync | null {
+  const map = loadPendingNoteSyncMap();
+  return map[noteId] || null;
+}
+
+export function getPendingNoteIds(): string[] {
+  return Object.keys(loadPendingNoteSyncMap());
+}
+
+export function queuePendingNoteSync(entry: PendingNoteSync): void {
+  const map = loadPendingNoteSyncMap();
+  const existing = map[entry.noteId];
+  map[entry.noteId] = {
+    noteId: entry.noteId,
+    folderId: entry.folderId || existing?.folderId || '',
+    baseContent: existing ? existing.baseContent : entry.baseContent,
+    localContent: entry.localContent,
+    updatedAt: entry.updatedAt,
+  };
+  savePendingNoteSyncMap(map);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(NOTE_SYNC_EVENT, { detail: { type: 'queued', noteId: entry.noteId } })
+    );
+  }
+}
+
+export function removePendingNoteSync(noteId: string): void {
+  const map = loadPendingNoteSyncMap();
+  if (!(noteId in map)) return;
+  delete map[noteId];
+  savePendingNoteSyncMap(map);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(NOTE_SYNC_EVENT, { detail: { type: 'removed', noteId } })
+    );
+  }
+}
+
+let isFlushingPendingNotes = false;
+
+export async function flushPendingNoteSyncs(
+  token: string,
+  folderId?: string
+): Promise<FlushedNoteResult[]> {
+  if (!token || isFlushingPendingNotes) return [];
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return [];
+
+  isFlushingPendingNotes = true;
+  const results: FlushedNoteResult[] = [];
+  try {
+    const snapshot = loadPendingNoteSyncMap();
+    const entries = Object.values(snapshot).filter(
+      (entry) => !folderId || !entry.folderId || entry.folderId === folderId
+    );
+
+    for (const entry of entries) {
+      try {
+        const { mergedContent, serverModifiedTime } = await syncNote(
+          token,
+          entry.noteId,
+          entry.baseContent,
+          entry.localContent
+        );
+
+        const latestMap = loadPendingNoteSyncMap();
+        const current = latestMap[entry.noteId];
+        if (current) {
+          if (current.updatedAt === entry.updatedAt) {
+            delete latestMap[entry.noteId];
+          } else {
+            // User saved another edit mid-flush: keep newer edit and update baseContent
+            latestMap[entry.noteId] = {
+              ...current,
+              baseContent: mergedContent,
+            };
+          }
+          savePendingNoteSyncMap(latestMap);
+        }
+
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent(NOTE_SYNC_EVENT, {
+              detail: {
+                type: 'synced',
+                noteId: entry.noteId,
+                mergedContent,
+                serverModifiedTime,
+              },
+            })
+          );
+        }
+
+        results.push({
+          noteId: entry.noteId,
+          mergedContent,
+          serverModifiedTime,
+        });
+      } catch (err) {
+        console.warn(`flushPendingNoteSyncs failed for ${entry.noteId}:`, err);
+      }
+    }
+  } finally {
+    isFlushingPendingNotes = false;
+  }
+  return results;
+}

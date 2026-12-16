@@ -10,6 +10,9 @@ import {
   loadCachedNotesList,
   loadCachedNoteContent,
   loadCachedNotesMeta,
+  flushPendingNoteSyncs,
+  getPendingNoteIds,
+  NOTE_SYNC_EVENT,
 } from '../../lib/notesSync';
 import type { NoteItem, NoteMetaEntry, NotesWorkspaceMeta, TrashedNoteEntry } from '../../lib/notesSync';
 import { updateFile } from '../../lib/drive';
@@ -87,6 +90,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   const undoTimerRef = useRef<number | null>(null);
   const showAndroidPin = isAndroidNativeWidgetAvailable();
   const pendingFlushLockRef = useRef(false);
+  const [pendingSyncIds, setPendingSyncIds] = useState<Set<string>>(() => new Set(getPendingNoteIds()));
 
   const activeFolderName =
     activeFolderId === personalFolderId
@@ -102,6 +106,28 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
     setPinnedNoteIds(ids);
     return ids;
   }, [showAndroidPin]);
+
+  const flushPendingNotes = useCallback(async () => {
+    if (!token || !activeFolderId) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const flushed = await flushPendingNoteSyncs(token, activeFolderId);
+    if (flushed.length > 0) {
+      setNotePreviews(prev => {
+        const next = { ...prev };
+        for (const item of flushed) {
+          next[item.noteId] = summarizeNoteContent(item.mergedContent);
+        }
+        return next;
+      });
+      setNotes(prev =>
+        prev.map(n => {
+          const hit = flushed.find(f => f.noteId === n.id);
+          return hit ? { ...n, modifiedTime: hit.serverModifiedTime } : n;
+        })
+      );
+    }
+    setPendingSyncIds(new Set(getPendingNoteIds()));
+  }, [token, activeFolderId]);
 
   const flushPendingWidgetNotes = useCallback(async () => {
     if (!showAndroidPin || !token || !activeFolderId || pendingFlushLockRef.current) return;
@@ -176,6 +202,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
     }
 
     try {
+      await flushPendingNotes();
       await flushPendingWidgetNotes();
       const [list, loadedMeta] = await Promise.all([
         getNotesList(token, activeFolderId),
@@ -309,15 +336,26 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   }, [persistWorkspaceMeta]);
 
   useEffect(() => {
-    if (!showAndroidPin) return;
+    const refreshPending = () => setPendingSyncIds(new Set(getPendingNoteIds()));
+    const handleOnline = () => {
+      void flushPendingNotes();
+      if (showAndroidPin) void flushPendingWidgetNotes();
+    };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        flushPendingWidgetNotes();
+        void flushPendingNotes();
+        if (showAndroidPin) void flushPendingWidgetNotes();
       }
     };
+    window.addEventListener(NOTE_SYNC_EVENT, refreshPending);
+    window.addEventListener('online', handleOnline);
     document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [showAndroidPin, flushPendingWidgetNotes]);
+    return () => {
+      window.removeEventListener(NOTE_SYNC_EVENT, refreshPending);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [showAndroidPin, flushPendingNotes, flushPendingWidgetNotes]);
 
   useEffect(() => {
     if (!initialNoteId || notes.length === 0) return;
@@ -777,6 +815,21 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
                     {pinnedNoteIds.has(note.id) && (
                       <Pin size={12} color="var(--accent-primary)" style={{ flexShrink: 0 }} />
                     )}
+                    {pendingSyncIds.has(note.id) && (
+                      <span
+                        style={{
+                          fontSize: '0.65rem',
+                          fontWeight: 600,
+                          padding: '0.05rem 0.35rem',
+                          borderRadius: '999px',
+                          backgroundColor: 'var(--accent-gold-soft)',
+                          color: 'var(--warning)',
+                          flexShrink: 0,
+                        }}
+                      >
+                        待同步
+                      </span>
+                    )}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.1rem', flexShrink: 0 }}>
                     <button
@@ -867,6 +920,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
       <div className="glass-panel notes-editor">
         {activeNote ? (
           <NoteEditor
+            key={activeNote.id}
             note={activeNote}
             folderName={activeFolderName}
             noteMeta={workspaceMeta.notes[activeNote.id]}
