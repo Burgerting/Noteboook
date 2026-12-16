@@ -627,6 +627,127 @@ select.input-field option {
   font-weight: 600;
 }
 
+/* Food Gachapon Animations & Quick Chips */
+.food-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  justify-content: center;
+  width: 100%;
+}
+
+.gacha-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 150px;
+  padding: 0.5rem 0;
+}
+
+.gacha-capsule {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  position: relative;
+  overflow: hidden;
+  border: 3px solid var(--border-color);
+  box-shadow: var(--shadow-md);
+  margin-bottom: 0.85rem;
+  background: linear-gradient(180deg, var(--accent-primary) 0%, var(--accent-primary) 49%, var(--bg-card) 51%, #fff8e7 100%);
+}
+
+.gacha-capsule::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  background: var(--bg-primary);
+}
+
+.gacha-capsule::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #fff8e7;
+  border: 3px solid var(--bg-primary);
+}
+
+@keyframes gachaShake {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  20% { transform: translateY(-6px) rotate(-12deg); }
+  40% { transform: translateY(2px) rotate(10deg); }
+  60% { transform: translateY(-4px) rotate(-8deg); }
+  80% { transform: translateY(1px) rotate(6deg); }
+}
+
+.gacha-capsule.is-spinning {
+  animation: gachaShake 0.36s ease-in-out infinite;
+}
+
+@keyframes slotTick {
+  0% { transform: translateY(6px); opacity: 0.55; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+.gacha-slot-window {
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--accent-primary);
+  padding: 0.45rem 1.25rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px dashed var(--accent-primary);
+  animation: slotTick 0.09s ease-out;
+  max-width: 100%;
+  word-break: break-word;
+}
+
+@keyframes gachaPopIn {
+  0% { transform: scale(0.84); opacity: 0; }
+  70% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.gacha-result-card {
+  animation: gachaPopIn 0.42s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+@keyframes confettiPop {
+  0% { transform: translate(0, 0) scale(0.4) rotate(0deg); opacity: 1; }
+  100% { transform: translate(var(--tx, 0px), var(--ty, -60px)) scale(1.1) rotate(240deg); opacity: 0; }
+}
+
+.gacha-confetti {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  pointer-events: none;
+  animation: confettiPop 0.95s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gacha-capsule.is-spinning,
+  .gacha-slot-window,
+  .gacha-result-card,
+  .gacha-confetti {
+    animation: none !important;
+  }
+}
+
 /* Mobile Responsive Adjustments */
 @media (max-width: 768px) {
   .global-sidebar {

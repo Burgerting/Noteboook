@@ -1,8 +1,56 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '../../store/AuthContext';
 import { syncFoodLists, loadCachedFoodLists } from '../../lib/foodSync';
 import type { FoodList, FoodPlace } from '../../lib/foodSync';
-import { MapPin, Utensils, Shuffle, Plus, Upload, Link as LinkIcon, Loader2, Trash2, Map, ChevronDown, ChevronUp, HelpCircle, WifiOff } from 'lucide-react';
+import {
+  MapPin,
+  Utensils,
+  Shuffle,
+  Plus,
+  Upload,
+  Link as LinkIcon,
+  Loader2,
+  Trash2,
+  Map,
+  ChevronDown,
+  ChevronUp,
+  HelpCircle,
+  WifiOff,
+  Search,
+  RefreshCw,
+  Pencil,
+  Check,
+  X,
+  RotateCcw,
+  History,
+  Ban,
+} from 'lucide-react';
+
+interface DrawHistoryEntry {
+  id: string;
+  timestamp: number;
+  items: string[];
+}
+
+interface CandidateItem {
+  place: FoodPlace;
+  listName: string;
+}
+
+const EASE_OUT_DELAYS = [
+  45, 45, 50, 55, 60, 65, 75, 85, 95, 110, 130, 155, 185, 220, 260, 310, 370, 440,
+];
+
+const CONFETTI_SPECS = [
+  { tx: '-110px', ty: '-75px', color: '#E8B86D', delay: '0ms' },
+  { tx: '-75px', ty: '-95px', color: '#86DCA0', delay: '40ms' },
+  { tx: '-35px', ty: '-105px', color: '#F07167', delay: '20ms' },
+  { tx: '35px', ty: '-105px', color: '#E8B86D', delay: '50ms' },
+  { tx: '75px', ty: '-95px', color: '#9CC2A8', delay: '15ms' },
+  { tx: '110px', ty: '-75px', color: '#F07167', delay: '60ms' },
+  { tx: '-95px', ty: '-30px', color: '#9CC2A8', delay: '70ms' },
+  { tx: '95px', ty: '-30px', color: '#86DCA0', delay: '30ms' },
+];
 
 function deduplicateNames(names: string[]): string[] {
   const seen = new Set<string>();
@@ -114,15 +162,31 @@ export default function FoodApp() {
   const { token, activeFolderId: folderId } = useAuth();
   const [lists, setLists] = useState<FoodList[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isReloadingCloud, setIsReloadingCloud] = useState(false);
   const [isOfflineCache, setIsOfflineCache] = useState(false);
   const [activeListId, setActiveListId] = useState<string | null>(null);
-
   const [selectedListIds, setSelectedListIds] = useState<Set<string>>(new Set());
-  
+
+  // Search & list editing state
+  const [listSearchQuery, setListSearchQuery] = useState('');
+  const [placeSearchQuery, setPlaceSearchQuery] = useState('');
+  const [isRenamingList, setIsRenamingList] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [newPlaceName, setNewPlaceName] = useState('');
+
   // Randomizer state
+  const [drawCount, setDrawCount] = useState<1 | 3 | 5>(1);
+  const [noRepeatMode, setNoRepeatMode] = useState(false);
+  const [excludedNames, setExcludedNames] = useState<Set<string>>(() => new Set());
   const [isSpinning, setIsSpinning] = useState(false);
-  const [randomResult, setRandomResult] = useState<FoodPlace | null>(null);
+  const [randomResults, setRandomResults] = useState<CandidateItem[]>([]);
   const [currentSpinName, setCurrentSpinName] = useState<string>('');
+  const [showConfetti, setShowConfetti] = useState(false);
+  const spinTimerRef = useRef<number | null>(null);
+
+  // Draw history (persisted per workspace folderId)
+  const [drawHistory, setDrawHistory] = useState<DrawHistoryEntry[]>([]);
 
   // Import state
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -134,13 +198,51 @@ export default function FoodApp() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    return () => {
+      if (spinTimerRef.current !== null) {
+        window.clearTimeout(spinTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!folderId) {
+      setDrawHistory([]);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`junhouse_food_history_${folderId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setDrawHistory(parsed.slice(0, 10));
+      } else {
+        setDrawHistory([]);
+      }
+    } catch {
+      setDrawHistory([]);
+    }
+  }, [folderId]);
+
+  const persistHistory = (next: DrawHistoryEntry[]) => {
+    const trimmed = next.slice(0, 10);
+    setDrawHistory(trimmed);
+    if (folderId) {
+      try {
+        localStorage.setItem(`junhouse_food_history_${folderId}`, JSON.stringify(trimmed));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
+
+  useEffect(() => {
     if (!token || !folderId) return;
 
     const cached = loadCachedFoodLists(folderId);
     if (cached.length > 0) {
       setLists(cached);
       setActiveListId(cached[0].id);
-      setSelectedListIds(new Set(cached.map(f => f.id)));
+      setSelectedListIds(new Set(cached.map((f) => f.id)));
       setIsLoading(false);
     } else {
       setIsLoading(true);
@@ -153,15 +255,18 @@ export default function FoodApp() {
     }
 
     syncFoodLists(token, folderId, [])
-      .then(fetched => {
+      .then((fetched) => {
         setIsOfflineCache(false);
         setLists(fetched);
         if (fetched.length > 0) {
-          setActiveListId(fetched[0].id);
-          setSelectedListIds(new Set(fetched.map(f => f.id)));
+          setActiveListId((prev) => (prev && fetched.some((f) => f.id === prev) ? prev : fetched[0].id));
+          setSelectedListIds(new Set(fetched.map((f) => f.id)));
+        } else {
+          setActiveListId(null);
+          setSelectedListIds(new Set());
         }
       })
-      .catch(err => {
+      .catch((err) => {
         console.warn('syncFoodLists failed, keeping cached lists:', err);
         if (cached.length > 0) {
           setIsOfflineCache(true);
@@ -170,12 +275,93 @@ export default function FoodApp() {
       .finally(() => setIsLoading(false));
   }, [token, folderId]);
 
-  const activeLists = lists.filter(l => !l.isDeleted);
+  const activeLists = useMemo(() => lists.filter((l) => !l.isDeleted), [lists]);
+
+  const filteredSidebarLists = useMemo(() => {
+    const q = listSearchQuery.trim().toLowerCase();
+    if (!q) return activeLists;
+    return activeLists.filter(
+      (l) =>
+        l.name.toLowerCase().includes(q) ||
+        l.places.some((p) => p.name.toLowerCase().includes(q))
+    );
+  }, [activeLists, listSearchQuery]);
+
+  const currentActiveList = useMemo(
+    () => activeLists.find((l) => l.id === activeListId) || null,
+    [activeLists, activeListId]
+  );
+
+  const filteredActivePlaces = useMemo(() => {
+    if (!currentActiveList) return [];
+    const q = placeSearchQuery.trim().toLowerCase();
+    if (!q) return currentActiveList.places;
+    return currentActiveList.places.filter((p) => p.name.toLowerCase().includes(q));
+  }, [currentActiveList, placeSearchQuery]);
+
+  const candidatePool = useMemo(() => {
+    const seenNames = new Set<string>();
+    const allSelected: CandidateItem[] = [];
+    for (const list of activeLists) {
+      if (!selectedListIds.has(list.id)) continue;
+      for (const place of list.places) {
+        const key = place.name.trim();
+        if (!key || seenNames.has(key)) continue;
+        seenNames.add(key);
+        allSelected.push({ place, listName: list.name });
+      }
+    }
+    const available = allSelected.filter((item) => !excludedNames.has(item.place.name.trim()));
+    return {
+      totalUnique: allSelected.length,
+      available,
+    };
+  }, [activeLists, selectedListIds, excludedNames]);
+
+  useEffect(() => {
+    setIsRenamingList(false);
+    setPlaceSearchQuery('');
+    setNewPlaceName('');
+  }, [activeListId]);
 
   const saveLists = async (newLists: FoodList[]) => {
     setLists(newLists);
     if (token && folderId) {
-      await syncFoodLists(token, folderId, newLists);
+      setIsSaving(true);
+      try {
+        await syncFoodLists(token, folderId, newLists);
+      } finally {
+        setIsSaving(false);
+      }
+    }
+  };
+
+  const handleReloadFromCloud = async () => {
+    if (!token || !folderId || isReloadingCloud || isSaving) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      alert('目前處於離線狀態，無法重載雲端清單。');
+      return;
+    }
+    setIsReloadingCloud(true);
+    try {
+      const fetched = await syncFoodLists(token, folderId, []);
+      setIsOfflineCache(false);
+      setLists(fetched);
+      setSelectedListIds((prev) => {
+        const next = new Set<string>();
+        fetched.forEach((f) => {
+          if (prev.size === 0 || prev.has(f.id)) next.add(f.id);
+        });
+        return next.size > 0 ? next : new Set(fetched.map((f) => f.id));
+      });
+      setActiveListId((prev) =>
+        prev && fetched.some((f) => f.id === prev) ? prev : fetched[0]?.id || null
+      );
+    } catch (err) {
+      console.error('Reload food lists failed:', err);
+      alert('重載雲端清單失敗，請稍後再試。');
+    } finally {
+      setIsReloadingCloud(false);
     }
   };
 
@@ -188,7 +374,7 @@ export default function FoodApp() {
   };
 
   const handleBatchImportPendingLists = async () => {
-    if (batchPendingLists.length === 0) return;
+    if (batchPendingLists.length === 0 || isSaving) return;
     const now = Date.now();
     const created: FoodList[] = batchPendingLists.map((item, idx) => ({
       id: crypto.randomUUID(),
@@ -207,12 +393,12 @@ export default function FoodApp() {
   };
 
   const handleCreateList = async () => {
+    if (isSaving) return;
     if (batchPendingLists.length > 0) {
       await handleBatchImportPendingLists();
       return;
     }
 
-    // Multi-list text batch mode when using "# 清單名" or "【清單名】" sections
     if (!importTargetListId) {
       const multiSections = parseMultiListSections(importText);
       if (multiSections) {
@@ -272,11 +458,11 @@ export default function FoodApp() {
       id: crypto.randomUUID(),
       name: importName || '新餐廳清單',
       places,
-      timestamp: Date.now()
+      timestamp: Date.now(),
     };
 
     await saveLists([newList, ...lists]);
-    setSelectedListIds(prev => new Set(prev).add(newList.id));
+    setSelectedListIds((prev) => new Set(prev).add(newList.id));
     setActiveListId(newList.id);
     closeImportModal();
   };
@@ -318,17 +504,14 @@ export default function FoodApp() {
   const handleImportFromUrl = async () => {
     const url = prompt('請貼上 Google Maps 清單的分享連結 (需為公開清單)：');
     if (!url) return;
-    
+
     setImportText('正在解析連結中，請稍候...');
     try {
       const response = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(url)}`);
       const data = await response.json();
       const html = data.contents;
-      
-      // Heuristic extraction for Google Maps List HTML
+
       const places = new Set<string>();
-      
-      // Method 1: Look for og:description which sometimes lists places
       const descMatch = html.match(/<meta property="og:description" content="([^"]+)"/);
       if (descMatch && descMatch[1]) {
         const desc = descMatch[1];
@@ -337,7 +520,6 @@ export default function FoodApp() {
         }
       }
 
-      // Method 2: Look for title elements
       const titleRegex = /<meta content="([^"]+)" itemprop="name"/g;
       let match;
       while ((match = titleRegex.exec(html)) !== null) {
@@ -349,65 +531,175 @@ export default function FoodApp() {
       } else {
         setImportText('無法自動解析此連結內的餐廳。\n請嘗試使用「Google Takeout 匯出 CSV」或手動複製貼上。');
       }
-    } catch (e) {
+    } catch {
       setImportText('解析失敗，可能是網路阻擋或連結無效。建議手動貼上或使用 CSV 匯入。');
     }
   };
 
   const handleDeleteList = async (id: string) => {
+    if (isSaving) return;
     if (!confirm('確定要刪除這個清單嗎？')) return;
-    const newLists = lists.map(l => l.id === id ? { ...l, isDeleted: true, timestamp: Date.now() } : l);
-    await saveLists(newLists);
+    const newLists = lists.map((l) =>
+      l.id === id ? { ...l, isDeleted: true, timestamp: Date.now() } : l
+    );
+    setSelectedListIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
     if (activeListId === id) {
-      setActiveListId(activeLists.find(l => l.id !== id)?.id || null);
+      setActiveListId(activeLists.find((l) => l.id !== id)?.id || null);
     }
+    await saveLists(newLists);
+  };
+
+  const handleSaveRenameList = async () => {
+    if (!currentActiveList || isSaving) return;
+    const nextName = renameDraft.trim();
+    if (!nextName) return;
+    const updated = lists.map((l) =>
+      l.id === currentActiveList.id ? { ...l, name: nextName, timestamp: Date.now() } : l
+    );
+    setIsRenamingList(false);
+    await saveLists(updated);
+  };
+
+  const handleAddSinglePlace = async () => {
+    if (!currentActiveList || isSaving) return;
+    const name = newPlaceName.trim();
+    if (!name) return;
+    if (currentActiveList.places.some((p) => p.name.trim() === name)) {
+      alert('這家餐廳已經在清單裡囉！');
+      return;
+    }
+    const updated = lists.map((l) =>
+      l.id === currentActiveList.id
+        ? { ...l, places: [...l.places, { id: crypto.randomUUID(), name }], timestamp: Date.now() }
+        : l
+    );
+    setNewPlaceName('');
+    await saveLists(updated);
+  };
+
+  const handleRemoveSinglePlace = async (placeId: string) => {
+    if (!currentActiveList || isSaving) return;
+    const updated = lists.map((l) =>
+      l.id === currentActiveList.id
+        ? { ...l, places: l.places.filter((p) => p.id !== placeId), timestamp: Date.now() }
+        : l
+    );
+    await saveLists(updated);
   };
 
   const toggleListSelection = (id: string) => {
-    const next = new Set(selectedListIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelectedListIds(next);
+    setSelectedListIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
-  const spin = () => {
-    // Gather all places from selected lists
-    const candidatePlaces: FoodPlace[] = [];
-    activeLists.forEach(list => {
-      if (selectedListIds.has(list.id)) {
-        candidatePlaces.push(...list.places);
-      }
-    });
+  const handleSelectAll = () => {
+    setSelectedListIds(new Set(activeLists.map((l) => l.id)));
+  };
 
-    if (candidatePlaces.length === 0) {
-      alert('請先勾選至少一個包含餐廳的清單！');
+  const handleDeselectAll = () => {
+    setSelectedListIds(new Set());
+  };
+
+  const runSpinWithPool = (pool: CandidateItem[]) => {
+    if (pool.length === 0) {
+      if (excludedNames.size > 0) {
+        alert('候選餐廳都已抽過或被排除了！請點「重置排除」後再抽。');
+      } else {
+        alert('請先勾選至少一個包含餐廳的清單！');
+      }
       return;
     }
 
+    if (spinTimerRef.current !== null) {
+      window.clearTimeout(spinTimerRef.current);
+    }
+
     setIsSpinning(true);
-    setRandomResult(null);
-    
-    // Animation effect
-    let spins = 0;
-    const maxSpins = 20;
-    const interval = setInterval(() => {
-      const randomIndex = Math.floor(Math.random() * candidatePlaces.length);
-      setCurrentSpinName(candidatePlaces[randomIndex].name);
-      spins++;
-      
-      if (spins >= maxSpins) {
-        clearInterval(interval);
-        const finalWinner = candidatePlaces[Math.floor(Math.random() * candidatePlaces.length)];
-        setRandomResult(finalWinner);
-        setCurrentSpinName('');
-        setIsSpinning(false);
+    setRandomResults([]);
+    setShowConfetti(false);
+
+    let step = 0;
+    const tick = () => {
+      const randIdx = Math.floor(Math.random() * pool.length);
+      setCurrentSpinName(pool[randIdx].place.name);
+      step += 1;
+
+      if (step < EASE_OUT_DELAYS.length) {
+        spinTimerRef.current = window.setTimeout(tick, EASE_OUT_DELAYS[step]);
+        return;
       }
-    }, 100); // 100ms per spin step
+
+      // Pick 1, 3, or 5 unique winners (Fisher-Yates partial shuffle)
+      const copy = [...pool];
+      const count = Math.min(drawCount, copy.length);
+      const winners: CandidateItem[] = [];
+      for (let i = 0; i < count; i++) {
+        const pickIdx = i + Math.floor(Math.random() * (copy.length - i));
+        [copy[i], copy[pickIdx]] = [copy[pickIdx], copy[i]];
+        winners.push(copy[i]);
+      }
+
+      setRandomResults(winners);
+      setCurrentSpinName('');
+      setIsSpinning(false);
+      setShowConfetti(true);
+      window.setTimeout(() => setShowConfetti(false), 1200);
+
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([25, 35, 50]);
+      }
+
+      if (noRepeatMode) {
+        setExcludedNames((prev) => {
+          const next = new Set(prev);
+          winners.forEach((w) => next.add(w.place.name.trim()));
+          return next;
+        });
+      }
+
+      persistHistory([
+        {
+          id: crypto.randomUUID(),
+          timestamp: Date.now(),
+          items: winners.map((w) => w.place.name),
+        },
+        ...drawHistory,
+      ]);
+    };
+
+    spinTimerRef.current = window.setTimeout(tick, EASE_OUT_DELAYS[0]);
+  };
+
+  const spin = () => {
+    runSpinWithPool(candidatePool.available);
+  };
+
+  const handleExcludeWinnersAndRespin = () => {
+    if (randomResults.length === 0) {
+      spin();
+      return;
+    }
+    const newlyExcluded = new Set(excludedNames);
+    randomResults.forEach((w) => newlyExcluded.add(w.place.name.trim()));
+    setExcludedNames(newlyExcluded);
+    const nextPool = candidatePool.available.filter(
+      (item) => !newlyExcluded.has(item.place.name.trim())
+    );
+    runSpinWithPool(nextPool);
   };
 
   return (
     <div className="food-container">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+      {/* Top Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
         <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0, flexWrap: 'wrap' }}>
           <Utensils color="var(--accent-primary)" /> 吃什麼 (美食扭蛋)
           {isOfflineCache && (
@@ -426,54 +718,148 @@ export default function FoodApp() {
             </span>
           )}
         </h2>
-        <button className="btn btn-primary" onClick={() => setIsImportModalOpen(true)}>
-          <Plus size={16} /> 新增/匯入清單
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={handleReloadFromCloud}
+            disabled={isReloadingCloud || isSaving}
+            style={{ border: '1px solid var(--border-color)' }}
+            title="從 Google Drive 重載最新餐廳清單"
+          >
+            <RefreshCw size={15} className={isReloadingCloud ? 'animate-spin' : ''} />
+            {isReloadingCloud ? '重載中...' : '重載雲端'}
+          </button>
+          <button className="btn btn-primary" onClick={() => setIsImportModalOpen(true)}>
+            <Plus size={16} /> 新增/批量匯入
+          </button>
+        </div>
       </div>
 
       <div className="food-layout">
-        {/* Left Panel: Lists Management */}
+        {/* Left Panel: Lists Management + Search + Select All */}
         <div className="food-sidebar">
-          <h3 style={{ margin: 0 }}>我的清單</h3>
-          
-          <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+            <h3 style={{ margin: 0, fontSize: '1.02rem' }}>我的清單 ({activeLists.length})</h3>
+            <div style={{ display: 'flex', gap: '0.25rem' }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: '0.2rem 0.45rem', fontSize: '0.73rem', border: '1px solid var(--border-color)' }}
+                onClick={handleSelectAll}
+                disabled={activeLists.length === 0}
+              >
+                全選
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: '0.2rem 0.45rem', fontSize: '0.73rem', border: '1px solid var(--border-color)' }}
+                onClick={handleDeselectAll}
+                disabled={selectedListIds.size === 0}
+              >
+                全不選
+              </button>
+            </div>
+          </div>
+
+          <div style={{ position: 'relative' }}>
+            <Search
+              size={14}
+              color="var(--text-secondary)"
+              style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+            />
+            <input
+              type="text"
+              className="input-field"
+              placeholder="搜尋清單或餐廳..."
+              value={listSearchQuery}
+              onChange={(e) => setListSearchQuery(e.target.value)}
+              style={{ padding: '0.42rem 1.8rem 0.42rem 1.9rem', fontSize: '0.82rem' }}
+            />
+            {listSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setListSearchQuery('')}
+                style={{
+                  position: 'absolute',
+                  right: '0.45rem',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  padding: 0,
+                  display: 'inline-flex',
+                }}
+                aria-label="清除搜尋"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>
+              已選 <strong>{selectedListIds.size}</strong>/{activeLists.length} 份・共{' '}
+              <strong style={{ color: 'var(--accent-primary)' }}>{candidatePool.available.length}</strong> 家候選
+            </span>
+            {excludedNames.size > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: '0.1rem 0.35rem', fontSize: '0.7rem', color: 'var(--warning)' }}
+                onClick={() => setExcludedNames(new Set())}
+              >
+                <RotateCcw size={11} /> 重置排除({excludedNames.size})
+              </button>
+            )}
+          </div>
+
+          <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
             {isLoading ? (
               <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}><Loader2 className="animate-spin" /></div>
-            ) : activeLists.length === 0 ? (
-              <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem' }}>
-                尚未建立清單
+            ) : filteredSidebarLists.length === 0 ? (
+              <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem', fontSize: '0.85rem' }}>
+                {activeLists.length === 0 ? '尚未建立清單' : '找不到符合關鍵字的清單'}
               </div>
             ) : (
-              activeLists.map(list => (
-                <div 
-                  key={list.id} 
-                  style={{ 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: '0.5rem', 
-                    padding: '0.75rem', 
+              filteredSidebarLists.map((list) => (
+                <div
+                  key={list.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    padding: '0.65rem 0.7rem',
                     background: activeListId === list.id ? 'var(--bg-dark)' : 'transparent',
                     borderRadius: '8px',
                     cursor: 'pointer',
                     border: '1px solid',
-                    borderColor: activeListId === list.id ? 'var(--accent-primary)' : 'transparent'
+                    borderColor: activeListId === list.id ? 'var(--accent-primary)' : 'transparent',
                   }}
                   onClick={() => setActiveListId(list.id)}
                 >
-                  <input 
-                    type="checkbox" 
+                  <input
+                    type="checkbox"
                     checked={selectedListIds.has(list.id)}
                     onChange={() => toggleListSelection(list.id)}
-                    onClick={e => e.stopPropagation()}
-                    style={{ cursor: 'pointer', width: '18px', height: '18px' }}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ cursor: 'pointer', width: '17px', height: '17px', flexShrink: 0 }}
                   />
-                  <div style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {list.name} <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>({list.places.length})</span>
+                  <div style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.9rem' }}>
+                    {list.name} <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>({list.places.length})</span>
                   </div>
-                  <button 
-                    className="btn btn-ghost" 
-                    style={{ padding: '0.25rem' }} 
-                    onClick={(e) => { e.stopPropagation(); handleDeleteList(list.id); }}
+                  <button
+                    className="btn btn-ghost"
+                    style={{ padding: '0.25rem' }}
+                    disabled={isSaving}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteList(list.id);
+                    }}
+                    title="刪除此清單"
                   >
                     <Trash2 size={14} color="var(--text-secondary)" />
                   </button>
@@ -483,55 +869,369 @@ export default function FoodApp() {
           </div>
         </div>
 
-        {/* Right Panel: Randomizer & List View */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2rem', overflowY: 'auto' }}>
+        {/* Right Panel: Randomizer, Active List Editor & History */}
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '1.25rem', overflowY: 'auto', minWidth: 0 }}>
           {/* Randomizer Section */}
-          <div style={{ background: 'var(--bg-card)', padding: '2rem', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '300px', textAlign: 'center' }}>
-            <h3 style={{ margin: '0 0 2rem 0', color: 'var(--text-secondary)' }}>從已勾選的清單中隨機抽選一家餐廳</h3>
-            
-            {isSpinning ? (
-              <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: 'var(--accent-primary)', marginBottom: '2rem', animation: 'pulse 0.5s infinite alternate' }}>
-                {currentSpinName || '思考中...'}
-              </div>
-            ) : randomResult ? (
-              <div style={{ animation: 'popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275)' }}>
-                <div style={{ fontSize: '3rem', fontWeight: 'bold', color: 'var(--accent-primary)', marginBottom: '1rem' }}>
-                  {randomResult.name}
-                </div>
-                <a 
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(randomResult.name)}`}
-                  target="_blank" 
-                  rel="noopener noreferrer"
-                  className="btn btn-ghost"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontSize: '1.1rem', color: 'var(--accent-primary)' }}
-                >
-                  <MapPin size={20} /> 在 Google Maps 查看
-                </a>
-              </div>
-            ) : (
-              <div style={{ fontSize: '2rem', color: 'var(--text-secondary)', marginBottom: '2rem', opacity: 0.5 }}>
-                ?
+          <div style={{ background: 'var(--bg-card)', padding: '1.5rem', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', textAlign: 'center' }}>
+            {/* Quick Chips Bar for one-tap list toggling */}
+            {activeLists.length > 0 && (
+              <div className="food-quick-chips">
+                {activeLists.map((list) => {
+                  const selected = selectedListIds.has(list.id);
+                  return (
+                    <button
+                      key={`chip-${list.id}`}
+                      type="button"
+                      className={`btn ${selected ? 'btn-primary' : 'btn-ghost'}`}
+                      onClick={() => toggleListSelection(list.id)}
+                      style={{
+                        padding: '0.25rem 0.65rem',
+                        fontSize: '0.76rem',
+                        borderRadius: '999px',
+                        border: selected ? 'none' : '1px solid var(--border-color)',
+                      }}
+                    >
+                      {selected ? '✓ ' : ''}
+                      {list.name} ({list.places.length})
+                    </button>
+                  );
+                })}
               </div>
             )}
 
-            <button 
-              className="btn btn-primary" 
-              style={{ padding: '1rem 3rem', fontSize: '1.2rem', borderRadius: '30px', display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: randomResult ? '2rem' : 0 }}
-              onClick={spin}
-              disabled={isSpinning || selectedListIds.size === 0}
-            >
-              <Shuffle size={24} /> {randomResult ? '再抽一次' : '開始抽籤'}
-            </button>
+            {/* Draw Controls: 1/3/5 + No Repeat */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <div style={{ display: 'inline-flex', background: 'var(--bg-subtle)', padding: '0.2rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', gap: '0.2rem' }}>
+                {([1, 3, 5] as const).map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    className={`btn ${drawCount === cnt ? 'btn-primary' : 'btn-ghost'}`}
+                    style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }}
+                    onClick={() => setDrawCount(cnt)}
+                  >
+                    抽 {cnt} 家
+                  </button>
+                ))}
+              </div>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer', padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                <input
+                  type="checkbox"
+                  checked={noRepeatMode}
+                  onChange={(e) => setNoRepeatMode(e.target.checked)}
+                />
+                不重複抽選
+              </label>
+            </div>
+
+            {/* Gachapon Stage */}
+            <div className="gacha-stage">
+              {showConfetti &&
+                CONFETTI_SPECS.map((c, idx) => (
+                  <span
+                    key={idx}
+                    className="gacha-confetti"
+                    style={
+                      {
+                        backgroundColor: c.color,
+                        animationDelay: c.delay,
+                        '--tx': c.tx,
+                        '--ty': c.ty,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+
+              <div className={`gacha-capsule ${isSpinning ? 'is-spinning' : ''}`} />
+
+              {isSpinning ? (
+                <div key={currentSpinName} className="gacha-slot-window">
+                  {currentSpinName || '轉動扭蛋中...'}
+                </div>
+              ) : randomResults.length > 0 ? (
+                <div
+                  className="gacha-result-card"
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '0.75rem',
+                    justifyContent: 'center',
+                    width: '100%',
+                  }}
+                >
+                  {randomResults.map((res, idx) => (
+                    <div
+                      key={`${res.place.id}-${idx}`}
+                      style={{
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--accent-primary)',
+                        borderRadius: '12px',
+                        padding: randomResults.length === 1 ? '1rem 1.75rem' : '0.85rem 1.1rem',
+                        minWidth: randomResults.length === 1 ? '260px' : '185px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                      }}
+                    >
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                        來自：{res.listName}
+                      </span>
+                      <div
+                        style={{
+                          fontSize: randomResults.length === 1 ? '2.1rem' : '1.25rem',
+                          fontWeight: 800,
+                          color: 'var(--accent-primary)',
+                          lineHeight: 1.25,
+                        }}
+                      >
+                        {res.place.name}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.15rem' }}>
+                        <a
+                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(res.place.name)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-ghost"
+                          style={{ padding: '0.25rem 0.55rem', fontSize: '0.8rem', color: 'var(--accent-primary)', border: '1px solid var(--border-color)' }}
+                        >
+                          <MapPin size={14} /> 地圖
+                        </a>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          style={{ padding: '0.25rem 0.5rem', fontSize: '0.76rem', color: 'var(--text-secondary)' }}
+                          onClick={() =>
+                            setExcludedNames((prev) => new Set(prev).add(res.place.name.trim()))
+                          }
+                          title="將此家暫時排除出抽籤池"
+                        >
+                          <Ban size={13} /> 排除
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: '1.15rem', color: 'var(--text-secondary)', opacity: 0.75 }}>
+                  目前共 {candidatePool.available.length} 家候選餐廳，按下扭蛋開始抽選！
+                </div>
+              )}
+            </div>
+
+            {/* Action Buttons */}
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button
+                className="btn btn-primary"
+                style={{ padding: '0.85rem 2.2rem', fontSize: '1.1rem', borderRadius: '30px', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+                onClick={spin}
+                disabled={isSpinning || candidatePool.available.length === 0}
+              >
+                <Shuffle size={20} /> {randomResults.length > 0 ? '再抽一次' : '扭出美食！'}
+              </button>
+              {randomResults.length > 0 && !isSpinning && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.85rem 1.25rem', fontSize: '0.95rem', borderRadius: '30px', border: '1px solid var(--border-color)' }}
+                  onClick={handleExcludeWinnersAndRespin}
+                >
+                  <Ban size={16} /> 不想吃，排除再抽
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Active List View */}
-          {activeListId && (
-            <div style={{ background: 'var(--bg-card)', padding: '1.5rem', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-              <h3 style={{ margin: '0 0 1rem 0' }}>{activeLists.find(l => l.id === activeListId)?.name} 餐廳列表</h3>
+          {/* Active List View & Inline Editor */}
+          {currentActiveList && (
+            <div style={{ background: 'var(--bg-card)', padding: '1.25rem', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {isRenamingList ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flex: 1, minWidth: '200px' }}>
+                    <input
+                      type="text"
+                      className="input-field"
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveRenameList();
+                        if (e.key === 'Escape') setIsRenamingList(false);
+                      }}
+                      style={{ padding: '0.35rem 0.6rem', fontSize: '0.95rem' }}
+                      autoFocus
+                    />
+                    <button type="button" className="btn btn-primary" style={{ padding: '0.35rem 0.6rem' }} onClick={handleSaveRenameList} disabled={isSaving}>
+                      <Check size={15} />
+                    </button>
+                    <button type="button" className="btn btn-ghost" style={{ padding: '0.35rem' }} onClick={() => setIsRenamingList(false)}>
+                      <X size={15} />
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <h3 style={{ margin: 0 }}>{currentActiveList.name} ({currentActiveList.places.length})</h3>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ padding: '0.25rem' }}
+                      title="重新命名清單"
+                      onClick={() => {
+                        setRenameDraft(currentActiveList.name);
+                        setIsRenamingList(true);
+                      }}
+                    >
+                      <Pencil size={14} color="var(--text-secondary)" />
+                    </button>
+                  </div>
+                )}
+
+                {currentActiveList.places.length > 0 && (
+                  <div style={{ position: 'relative', minWidth: '180px' }}>
+                    <Search
+                      size={13}
+                      color="var(--text-secondary)"
+                      style={{ position: 'absolute', left: '0.55rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+                    />
+                    <input
+                      type="text"
+                      className="input-field"
+                      placeholder="篩選此清單..."
+                      value={placeSearchQuery}
+                      onChange={(e) => setPlaceSearchQuery(e.target.value)}
+                      style={{ padding: '0.32rem 0.55rem 0.32rem 1.7rem', fontSize: '0.8rem' }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Quick Add Single Place */}
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="＋ 新增一家餐廳後按 Enter..."
+                  value={newPlaceName}
+                  onChange={(e) => setNewPlaceName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddSinglePlace();
+                    }
+                  }}
+                  style={{ padding: '0.42rem 0.7rem', fontSize: '0.85rem' }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ padding: '0.42rem 0.85rem', whiteSpace: 'nowrap' }}
+                  disabled={!newPlaceName.trim() || isSaving}
+                  onClick={handleAddSinglePlace}
+                >
+                  <Plus size={15} /> 新增
+                </button>
+              </div>
+
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                {activeLists.find(l => l.id === activeListId)?.places.map(place => (
-                  <div key={place.id} style={{ background: 'var(--bg-dark)', padding: '0.5rem 1rem', borderRadius: '20px', fontSize: '0.9rem', border: '1px solid var(--border-color)' }}>
-                    {place.name}
+                {filteredActivePlaces.length === 0 ? (
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                    {currentActiveList.places.length === 0 ? '目前清單沒有餐廳' : '找不到符合關鍵字的餐廳'}
+                  </span>
+                ) : (
+                  filteredActivePlaces.map((place) => (
+                    <div
+                      key={place.id}
+                      style={{
+                        background: 'var(--bg-dark)',
+                        padding: '0.38rem 0.75rem',
+                        borderRadius: '20px',
+                        fontSize: '0.86rem',
+                        border: '1px solid var(--border-color)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                      }}
+                    >
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: 'var(--text-primary)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                        title="在 Google Maps 查看"
+                      >
+                        <MapPin size={12} color="var(--accent-primary)" />
+                        <span>{place.name}</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSinglePlace(place.id)}
+                        disabled={isSaving}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: 'var(--text-secondary)',
+                          cursor: 'pointer',
+                          padding: 0,
+                          display: 'inline-flex',
+                        }}
+                        aria-label={`刪除 ${place.name}`}
+                        title="從清單移除"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Recent Draw History */}
+          {drawHistory.length > 0 && (
+            <div style={{ background: 'var(--bg-card)', padding: '1rem 1.25rem', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.92rem' }}>
+                  <History size={15} color="var(--accent-primary)" /> 最近抽選紀錄
+                </h4>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ padding: '0.18rem 0.45rem', fontSize: '0.74rem', color: 'var(--text-secondary)' }}
+                  onClick={() => persistHistory([])}
+                >
+                  清空紀錄
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                {drawHistory.map((h) => (
+                  <div
+                    key={h.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      fontSize: '0.82rem',
+                      padding: '0.35rem 0.55rem',
+                      borderRadius: '6px',
+                      background: 'var(--bg-subtle)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      {h.items.map((name, idx) => (
+                        <a
+                          key={`${h.id}-${idx}`}
+                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: 'var(--text-primary)', textDecoration: 'underline', fontWeight: 500 }}
+                        >
+                          {name}
+                        </a>
+                      ))}
+                    </div>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', flexShrink: 0 }}>
+                      {new Date(h.timestamp).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -543,9 +1243,9 @@ export default function FoodApp() {
       {/* Import Modal */}
       {isImportModalOpen && (
         <div className="modal-overlay" onClick={closeImportModal}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '620px', width: '92%' }}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '620px', width: '92%' }}>
             <h2>新增 / 批量匯入餐廳清單</h2>
-            
+
             {/* Premium Guide UI */}
             <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '1rem', marginBottom: '1.5rem', color: 'var(--text-primary)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
@@ -559,7 +1259,7 @@ export default function FoodApp() {
               </div>
 
               <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.5rem' }}>
-                <button 
+                <button
                   onClick={() => setIsGuideOpen(!isGuideOpen)}
                   style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'transparent', border: 'none', padding: '0.5rem 0', cursor: 'pointer', color: 'var(--text-primary)', fontWeight: '500', fontSize: '0.95rem' }}
                 >
@@ -590,7 +1290,7 @@ export default function FoodApp() {
                 <Upload size={18} /> 批量上傳檔案 (可多選 JSON/CSV/TXT)
               </button>
               <input type="file" accept=".csv,.json,.txt" multiple ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileUpload} />
-              
+
               <button className="btn btn-ghost" onClick={handleImportFromUrl} style={{ flex: 1, minWidth: '160px', display: 'flex', justifyContent: 'center', gap: '0.5rem', border: '1px solid var(--border-color)' }}>
                 <LinkIcon size={18} /> 貼上分享連結
               </button>
@@ -657,10 +1357,10 @@ export default function FoodApp() {
                 {!importTargetListId && (
                   <div style={{ marginBottom: '1rem' }}>
                     <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>清單名稱</label>
-                    <input 
-                      type="text" 
-                      value={importName} 
-                      onChange={e => setImportName(e.target.value)} 
+                    <input
+                      type="text"
+                      value={importName}
+                      onChange={(e) => setImportName(e.target.value)}
                       style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
                     />
                   </div>
@@ -673,9 +1373,9 @@ export default function FoodApp() {
                       可用換行、頓號或逗號分隔；也可用 <code># 清單名</code> 一次建多個清單
                     </span>
                   </div>
-                  <textarea 
-                    value={importText} 
-                    onChange={e => setImportText(e.target.value)} 
+                  <textarea
+                    value={importText}
+                    onChange={(e) => setImportText(e.target.value)}
                     rows={9}
                     placeholder={'在此貼上多筆餐廳名稱（支援換行、逗號、頓號）...\n\n或一次建立多個清單：\n# 午餐\n牛肉麵\n義大利麵\n# 晚餐\n火鍋、燒肉'}
                     style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)', resize: 'vertical' }}
@@ -689,9 +1389,11 @@ export default function FoodApp() {
               <button
                 className="btn btn-primary"
                 onClick={handleCreateList}
-                disabled={batchPendingLists.length === 0 && !importText.trim()}
+                disabled={isSaving || (batchPendingLists.length === 0 && !importText.trim())}
               >
-                {batchPendingLists.length > 0
+                {isSaving
+                  ? '儲存中...'
+                  : batchPendingLists.length > 0
                   ? `一次批量匯入 ${batchPendingLists.length} 個清單`
                   : importTargetListId
                   ? '批量追加到清單'
@@ -701,12 +1403,6 @@ export default function FoodApp() {
           </div>
         </div>
       )}
-      <style>{`
-        @keyframes popIn {
-          0% { transform: scale(0.8); opacity: 0; }
-          100% { transform: scale(1); opacity: 1; }
-        }
-      `}</style>
     </div>
   );
 }
