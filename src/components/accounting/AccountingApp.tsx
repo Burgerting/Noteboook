@@ -2341,8 +2341,8 @@ export default function AccountingApp() {
                   </button>
                 </div>
               )}
-              <div style={{ flex: 1, minHeight: isMobile ? '200px' : 0 }}>
-                <ResponsiveContainer width="100%" height="100%">
+              <div style={{ flex: 1, width: '100%', height: isMobile ? '260px' : undefined, minHeight: isMobile ? '260px' : 0 }}>
+                <ResponsiveContainer width="100%" height={isMobile ? 260 : '100%'} minWidth={0}>
                   <LineChart data={lineChartData} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
                     <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={12} tickMargin={10} />
