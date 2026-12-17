@@ -67,7 +67,7 @@ export default async (req: Request) => {
       );
     }
     const userInfo = (await userRes.json()) as { email?: string };
-    const allowListRaw = (process.env.ALLOWED_RECEIPT_EMAILS || "").trim();
+    const allowListRaw = (process.env.ALLOWED_EMAILS || process.env.ALLOWED_RECEIPT_EMAILS || "").trim();
     if (allowListRaw) {
       const allowedEmails = new Set(
         allowListRaw
@@ -139,7 +139,7 @@ export default async (req: Request) => {
 
   try {
     const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },

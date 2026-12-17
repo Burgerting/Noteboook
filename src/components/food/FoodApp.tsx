@@ -1,7 +1,13 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '../../store/AuthContext';
 import { syncFoodLists, loadCachedFoodLists } from '../../lib/foodSync';
-import type { FoodList, FoodPlace } from '../../lib/foodSync';
+import type { FoodList, FoodPlace, PlaceDomain } from '../../lib/foodSync';
+import {
+  PLACE_DOMAINS,
+  normalizePlaceNameForDedup,
+  inferPlaceMetaLocally,
+  classifyPlacesWithAi,
+} from '../../lib/foodAi';
 import {
   MapPin,
   Utensils,
@@ -11,7 +17,7 @@ import {
   Link as LinkIcon,
   Loader2,
   Trash2,
-  Map,
+  Map as MapIcon,
   ChevronDown,
   ChevronUp,
   HelpCircle,
@@ -24,6 +30,7 @@ import {
   RotateCcw,
   History,
   Ban,
+  Sparkles,
 } from 'lucide-react';
 
 interface DrawHistoryEntry {
@@ -168,6 +175,13 @@ export default function FoodApp() {
   const [activeListId, setActiveListId] = useState<string | null>(null);
   const [selectedListIds, setSelectedListIds] = useState<Set<string>>(new Set());
 
+  // Domain & 2D filter state
+  const [activeDomain, setActiveDomain] = useState<PlaceDomain>('food');
+  const [selectedCountry, setSelectedCountry] = useState<string>('');
+  const [selectedSubCategory, setSelectedSubCategory] = useState<string>('');
+  const [isAiOrganizing, setIsAiOrganizing] = useState(false);
+  const [aiOrganizeProgress, setAiOrganizeProgress] = useState('');
+
   // Search & list editing state
   const [listSearchQuery, setListSearchQuery] = useState('');
   const [placeSearchQuery, setPlaceSearchQuery] = useState('');
@@ -197,6 +211,9 @@ export default function FoodApp() {
   const [importText, setImportText] = useState('');
   const [importName, setImportName] = useState('新餐廳清單');
   const [importTargetListId, setImportTargetListId] = useState('');
+  const [importDedupEnabled, setImportDedupEnabled] = useState(true);
+  const [importAutoClassify, setImportAutoClassify] = useState(true);
+  const [importIgnoreKeywords, setImportIgnoreKeywords] = useState('7-11, 全家, 停車場');
   const [batchPendingLists, setBatchPendingLists] = useState<Array<{ name: string; places: string[] }>>([]);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -303,24 +320,100 @@ export default function FoodApp() {
     return currentActiveList.places.filter((p) => p.name.toLowerCase().includes(q));
   }, [currentActiveList, placeSearchQuery]);
 
-  const candidatePool = useMemo(() => {
-    const seenNames = new Set<string>();
-    const allSelected: CandidateItem[] = [];
+  const resolvedMetaForPlace = (place: FoodPlace, listName: string) => {
+    if (place.domain && place.country && place.subCategory) {
+      return {
+        domain: place.domain,
+        country: place.country,
+        subCategory: place.subCategory,
+      };
+    }
+    const inferred = inferPlaceMetaLocally(place.name, listName);
+    return {
+      domain: place.domain || inferred.domain,
+      country: place.country || inferred.country,
+      subCategory: place.subCategory || inferred.subCategory,
+    };
+  };
+
+  const domainCounts = useMemo(() => {
+    const counts: Record<PlaceDomain, Set<string>> = {
+      food: new Set(),
+      kids_spots: new Set(),
+      hotel: new Set(),
+      shopping_other: new Set(),
+    };
+    for (const list of activeLists) {
+      for (const place of list.places) {
+        const key = normalizePlaceNameForDedup(place.name);
+        if (!key) continue;
+        const meta = resolvedMetaForPlace(place, list.name);
+        counts[meta.domain].add(key);
+      }
+    }
+    return {
+      food: counts.food.size,
+      kids_spots: counts.kids_spots.size,
+      hotel: counts.hotel.size,
+      shopping_other: counts.shopping_other.size,
+    };
+  }, [activeLists]);
+
+  const domainSelectedPool = useMemo(() => {
+    const seenKeys = new Set<string>();
+    const items: Array<CandidateItem & { country: string; subCategory: string }> = [];
     for (const list of activeLists) {
       if (!selectedListIds.has(list.id)) continue;
       for (const place of list.places) {
-        const key = place.name.trim();
-        if (!key || seenNames.has(key)) continue;
-        seenNames.add(key);
-        allSelected.push({ place, listName: list.name });
+        const key = normalizePlaceNameForDedup(place.name);
+        if (!key || seenKeys.has(key)) continue;
+        const meta = resolvedMetaForPlace(place, list.name);
+        if (meta.domain !== activeDomain) continue;
+        seenKeys.add(key);
+        items.push({
+          place,
+          listName: list.name,
+          country: meta.country,
+          subCategory: meta.subCategory,
+        });
       }
     }
-    const available = allSelected.filter((item) => !excludedNames.has(item.place.name.trim()));
+    return items;
+  }, [activeLists, selectedListIds, activeDomain]);
+
+  const availableCountries = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of domainSelectedPool) {
+      counts.set(item.country, (counts.get(item.country) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+  }, [domainSelectedPool]);
+
+  const availableSubCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of domainSelectedPool) {
+      if (selectedCountry && item.country !== selectedCountry) continue;
+      counts.set(item.subCategory, (counts.get(item.subCategory) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+  }, [domainSelectedPool, selectedCountry]);
+
+  const candidatePool = useMemo(() => {
+    const filtered = domainSelectedPool.filter((item) => {
+      if (selectedCountry && item.country !== selectedCountry) return false;
+      if (selectedSubCategory && item.subCategory !== selectedSubCategory) return false;
+      return true;
+    });
+    const available = filtered.filter((item) => !excludedNames.has(item.place.name.trim()));
     return {
-      totalUnique: allSelected.length,
+      totalUnique: filtered.length,
       available,
     };
-  }, [activeLists, selectedListIds, excludedNames]);
+  }, [domainSelectedPool, selectedCountry, selectedSubCategory, excludedNames]);
 
   useEffect(() => {
     setIsRenamingList(false);
@@ -377,15 +470,177 @@ export default function FoodApp() {
     setBatchPendingLists([]);
   };
 
+  const buildSmartPlacesForList = async (
+    rawNames: string[],
+    listName: string
+  ): Promise<{ places: FoodPlace[]; skippedDup: number; skippedIgnored: number }> => {
+    const ignoreTokens = importIgnoreKeywords
+      .split(/[,，、\s]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
+    const existingGlobalKeys = new Set<string>();
+    if (importDedupEnabled) {
+      for (const l of activeLists) {
+        for (const p of l.places) {
+          existingGlobalKeys.add(normalizePlaceNameForDedup(p.name));
+        }
+      }
+    }
+
+    const batchSeen = new Set<string>();
+    const acceptedNames: string[] = [];
+    let skippedDup = 0;
+    let skippedIgnored = 0;
+
+    for (const raw of rawNames) {
+      const name = raw.trim();
+      if (!name) continue;
+      const lower = name.toLowerCase();
+      if (ignoreTokens.some((kw) => lower.includes(kw))) {
+        skippedIgnored += 1;
+        continue;
+      }
+      const normKey = normalizePlaceNameForDedup(name);
+      if (!normKey) continue;
+      if (batchSeen.has(normKey) || (importDedupEnabled && existingGlobalKeys.has(normKey))) {
+        skippedDup += 1;
+        continue;
+      }
+      batchSeen.add(normKey);
+      acceptedNames.push(name);
+    }
+
+    if (acceptedNames.length === 0) {
+      return { places: [], skippedDup, skippedIgnored };
+    }
+
+    let metas = acceptedNames.map((n) => inferPlaceMetaLocally(n, listName));
+    if (importAutoClassify && token && (typeof navigator === 'undefined' || navigator.onLine)) {
+      try {
+        metas = await classifyPlacesWithAi(
+          token,
+          acceptedNames.map((n) => ({ name: n, listName }))
+        );
+      } catch (err) {
+        console.warn('AI classify during import failed, using local inference:', err);
+      }
+    }
+
+    const places: FoodPlace[] = acceptedNames.map((name, idx) => ({
+      id: crypto.randomUUID(),
+      name,
+      domain: metas[idx].domain,
+      country: metas[idx].country,
+      subCategory: metas[idx].subCategory,
+    }));
+
+    return { places, skippedDup, skippedIgnored };
+  };
+
+  const handleAiOrganizeAllLists = async () => {
+    if (!token || isAiOrganizing || isSaving || activeLists.length === 0) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      alert('目前處於離線狀態，無法執行 AI 自動分類。');
+      return;
+    }
+
+    const allItems: Array<{ listId: string; placeIdx: number; name: string; listName: string }> = [];
+    for (const l of activeLists) {
+      l.places.forEach((p, idx) => {
+        allItems.push({ listId: l.id, placeIdx: idx, name: p.name, listName: l.name });
+      });
+    }
+    if (allItems.length === 0) return;
+
+    if (
+      !confirm(
+        `確定要使用 AI 重新分類整理目前 ${activeLists.length} 份清單（共 ${allItems.length} 個地點）嗎？\n將自動補齊大分類（美食／小孩放電／飯店／購物）、國家與子分類，並移除同清單重複地點。`
+      )
+    ) {
+      return;
+    }
+
+    setIsAiOrganizing(true);
+    setAiOrganizeProgress(`準備分類 ${allItems.length} 筆...`);
+    try {
+      const classified = await classifyPlacesWithAi(
+        token,
+        allItems.map((it) => ({ name: it.name, listName: it.listName })),
+        (done, total) => setAiOrganizeProgress(`AI 分類中 ${done}/${total}...`)
+      );
+
+      const metaMap = new Map<string, (typeof classified)[number]>();
+      allItems.forEach((it, idx) => {
+        metaMap.set(`${it.listId}:${it.placeIdx}`, classified[idx]);
+      });
+
+      let removedDuplicates = 0;
+      const updatedLists = lists.map((l) => {
+        if (l.isDeleted) return l;
+        const seenInList = new Set<string>();
+        const nextPlaces: FoodPlace[] = [];
+        l.places.forEach((p, idx) => {
+          const norm = normalizePlaceNameForDedup(p.name);
+          if (norm && seenInList.has(norm)) {
+            removedDuplicates += 1;
+            return;
+          }
+          if (norm) seenInList.add(norm);
+          const aiMeta = metaMap.get(`${l.id}:${idx}`);
+          nextPlaces.push({
+            ...p,
+            domain: aiMeta?.domain || p.domain || inferPlaceMetaLocally(p.name, l.name).domain,
+            country: aiMeta?.country || p.country || inferPlaceMetaLocally(p.name, l.name).country,
+            subCategory:
+              aiMeta?.subCategory || p.subCategory || inferPlaceMetaLocally(p.name, l.name).subCategory,
+          });
+        });
+        return { ...l, places: nextPlaces, timestamp: Date.now() };
+      });
+
+      await saveLists(updatedLists);
+      setAiOrganizeProgress(
+        `✨ 完成 AI 分類整理（共 ${allItems.length - removedDuplicates} 筆${removedDuplicates > 0 ? `，去除重複 ${removedDuplicates} 筆` : ''}）`
+      );
+      window.setTimeout(() => setAiOrganizeProgress(''), 5000);
+    } catch (err) {
+      console.error('AI organize failed:', err);
+      alert('AI 分類整理失敗，請確認已部署並設定 GEMINI_API_KEY 後再試。');
+      setAiOrganizeProgress('');
+    } finally {
+      setIsAiOrganizing(false);
+    }
+  };
+
   const handleBatchImportPendingLists = async () => {
     if (batchPendingLists.length === 0 || isSaving) return;
     const now = Date.now();
-    const created: FoodList[] = batchPendingLists.map((item, idx) => ({
-      id: crypto.randomUUID(),
-      name: item.name || `匯入清單 ${idx + 1}`,
-      places: item.places.map((name) => ({ id: crypto.randomUUID(), name })),
-      timestamp: now + idx,
-    }));
+    const created: FoodList[] = [];
+    let totalDup = 0;
+    let totalIgnored = 0;
+
+    for (let idx = 0; idx < batchPendingLists.length; idx++) {
+      const item = batchPendingLists[idx];
+      const listTitle = item.name || `匯入清單 ${idx + 1}`;
+      const { places, skippedDup, skippedIgnored } = await buildSmartPlacesForList(item.places, listTitle);
+      totalDup += skippedDup;
+      totalIgnored += skippedIgnored;
+      if (places.length > 0) {
+        created.push({
+          id: crypto.randomUUID(),
+          name: listTitle,
+          places,
+          timestamp: now + idx,
+        });
+      }
+    }
+
+    if (created.length === 0) {
+      alert(`沒有可匯入的新地點（略過重複 ${totalDup} 筆、排除關鍵字 ${totalIgnored} 筆）。`);
+      return;
+    }
+
     await saveLists([...created, ...lists]);
     setSelectedListIds((prev) => {
       const next = new Set(prev);
@@ -394,6 +649,10 @@ export default function FoodApp() {
     });
     setActiveListId(created[0].id);
     closeImportModal();
+    if (totalDup > 0 || totalIgnored > 0) {
+      setAiOrganizeProgress(`已匯入 ${created.length} 份清單（自動過濾重複 ${totalDup} 筆、忽略 ${totalIgnored} 筆）`);
+      window.setTimeout(() => setAiOrganizeProgress(''), 4500);
+    }
   };
 
   const handleCreateList = async () => {
@@ -407,12 +666,23 @@ export default function FoodApp() {
       const multiSections = parseMultiListSections(importText);
       if (multiSections) {
         const now = Date.now();
-        const created: FoodList[] = multiSections.map((sec, idx) => ({
-          id: crypto.randomUUID(),
-          name: sec.name,
-          places: sec.places.map((name) => ({ id: crypto.randomUUID(), name })),
-          timestamp: now + idx,
-        }));
+        const created: FoodList[] = [];
+        for (let idx = 0; idx < multiSections.length; idx++) {
+          const sec = multiSections[idx];
+          const { places } = await buildSmartPlacesForList(sec.places, sec.name);
+          if (places.length > 0) {
+            created.push({
+              id: crypto.randomUUID(),
+              name: sec.name,
+              places,
+              timestamp: now + idx,
+            });
+          }
+        }
+        if (created.length === 0) {
+          alert('沒有可匯入的新地點（皆重複或被關鍵字過濾）。');
+          return;
+        }
         await saveLists([...created, ...lists]);
         setSelectedListIds((prev) => {
           const next = new Set(prev);
@@ -434,13 +704,13 @@ export default function FoodApp() {
     if (importTargetListId) {
       const target = lists.find((l) => l.id === importTargetListId && !l.isDeleted);
       if (target) {
-        const existingNames = new Set(target.places.map((p) => p.name.trim()));
-        const addedPlaces: FoodPlace[] = parsedNames
-          .filter((name) => !existingNames.has(name))
-          .map((name) => ({ id: crypto.randomUUID(), name }));
+        const { places: addedPlaces, skippedDup, skippedIgnored } = await buildSmartPlacesForList(
+          parsedNames,
+          target.name
+        );
 
         if (addedPlaces.length === 0) {
-          alert('這批餐廳都已經在該清單中囉！');
+          alert(`沒有新增任何地點（重複 ${skippedDup} 筆、關鍵字忽略 ${skippedIgnored} 筆）！`);
           return;
         }
 
@@ -457,10 +727,16 @@ export default function FoodApp() {
       }
     }
 
-    const places: FoodPlace[] = parsedNames.map((name) => ({ id: crypto.randomUUID(), name }));
+    const listTitle = importName || '新餐廳清單';
+    const { places, skippedDup, skippedIgnored } = await buildSmartPlacesForList(parsedNames, listTitle);
+    if (places.length === 0) {
+      alert(`沒有可匯入的新地點（重複 ${skippedDup} 筆、關鍵字忽略 ${skippedIgnored} 筆）。`);
+      return;
+    }
+
     const newList: FoodList = {
       id: crypto.randomUUID(),
-      name: importName || '新餐廳清單',
+      name: listTitle,
       places,
       timestamp: Date.now(),
     };
@@ -469,6 +745,10 @@ export default function FoodApp() {
     setSelectedListIds((prev) => new Set(prev).add(newList.id));
     setActiveListId(newList.id);
     closeImportModal();
+    if (skippedDup > 0 || skippedIgnored > 0) {
+      setAiOrganizeProgress(`已新增 ${places.length} 筆（過濾重複 ${skippedDup} 筆、忽略 ${skippedIgnored} 筆）`);
+      window.setTimeout(() => setAiOrganizeProgress(''), 4500);
+    }
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -726,6 +1006,17 @@ export default function FoodApp() {
           <button
             type="button"
             className="btn btn-ghost"
+            onClick={handleAiOrganizeAllLists}
+            disabled={isAiOrganizing || isSaving || activeLists.length === 0}
+            style={{ border: '1px solid var(--accent-primary)', color: 'var(--accent-primary)' }}
+            title="使用 AI 自動分類所有清單地點為四大類、國家與子分類，並清除重複"
+          >
+            {isAiOrganizing ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+            {isAiOrganizing ? aiOrganizeProgress || 'AI 分類中...' : 'AI 自動分類整理'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
             onClick={handleReloadFromCloud}
             disabled={isReloadingCloud || isSaving}
             style={{ border: '1px solid var(--border-color)' }}
@@ -738,6 +1029,43 @@ export default function FoodApp() {
             <Plus size={16} /> 新增/批量匯入
           </button>
         </div>
+      </div>
+
+      {aiOrganizeProgress && !isAiOrganizing && (
+        <div style={{ marginBottom: '0.85rem', padding: '0.5rem 0.85rem', borderRadius: '8px', background: 'var(--accent-soft)', border: '1px solid var(--accent-primary)', fontSize: '0.84rem', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <Sparkles size={14} />
+          <span>{aiOrganizeProgress}</span>
+        </div>
+      )}
+
+      {/* Top 4 Domain Tabs */}
+      <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+        {PLACE_DOMAINS.map((dom) => {
+          const isActive = activeDomain === dom.id;
+          return (
+            <button
+              key={dom.id}
+              type="button"
+              className={`btn ${isActive ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => {
+                setActiveDomain(dom.id);
+                setSelectedCountry('');
+                setSelectedSubCategory('');
+                setRandomResults([]);
+              }}
+              style={{
+                padding: '0.42rem 0.85rem',
+                fontSize: '0.85rem',
+                borderRadius: '999px',
+                border: isActive ? 'none' : '1px solid var(--border-color)',
+              }}
+            >
+              <span>{dom.emoji}</span>
+              <span>{dom.label}</span>
+              <span style={{ opacity: 0.8, fontSize: '0.76rem' }}>({domainCounts[dom.id]})</span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="food-layout">
@@ -959,6 +1287,64 @@ export default function FoodApp() {
                         );
                       })}
                     </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 2D Filter Bar: Country x SubCategory */}
+            {domainSelectedPool.length > 0 && (
+              <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '0.45rem', textAlign: 'left', padding: '0.55rem 0.75rem', borderRadius: 'var(--radius-sm)', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 600, minWidth: '52px' }}>國家地區：</span>
+                  <button
+                    type="button"
+                    className={`btn ${!selectedCountry ? 'btn-primary' : 'btn-ghost'}`}
+                    style={{ padding: '0.16rem 0.5rem', fontSize: '0.73rem', borderRadius: '999px', border: !selectedCountry ? 'none' : '1px solid var(--border-color)' }}
+                    onClick={() => {
+                      setSelectedCountry('');
+                      setSelectedSubCategory('');
+                    }}
+                  >
+                    全部
+                  </button>
+                  {availableCountries.map((c) => (
+                    <button
+                      key={c.name}
+                      type="button"
+                      className={`btn ${selectedCountry === c.name ? 'btn-primary' : 'btn-ghost'}`}
+                      style={{ padding: '0.16rem 0.5rem', fontSize: '0.73rem', borderRadius: '999px', border: selectedCountry === c.name ? 'none' : '1px solid var(--border-color)' }}
+                      onClick={() => {
+                        setSelectedCountry((prev) => (prev === c.name ? '' : c.name));
+                        setSelectedSubCategory('');
+                      }}
+                    >
+                      {c.name} ({c.count})
+                    </button>
+                  ))}
+                </div>
+                {availableSubCategories.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 600, minWidth: '52px' }}>細項分類：</span>
+                    <button
+                      type="button"
+                      className={`btn ${!selectedSubCategory ? 'btn-primary' : 'btn-ghost'}`}
+                      style={{ padding: '0.16rem 0.5rem', fontSize: '0.73rem', borderRadius: '999px', border: !selectedSubCategory ? 'none' : '1px solid var(--border-color)' }}
+                      onClick={() => setSelectedSubCategory('')}
+                    >
+                      全部
+                    </button>
+                    {availableSubCategories.map((sub) => (
+                      <button
+                        key={sub.name}
+                        type="button"
+                        className={`btn ${selectedSubCategory === sub.name ? 'btn-primary' : 'btn-ghost'}`}
+                        style={{ padding: '0.16rem 0.5rem', fontSize: '0.73rem', borderRadius: '999px', border: selectedSubCategory === sub.name ? 'none' : '1px solid var(--border-color)' }}
+                        onClick={() => setSelectedSubCategory((prev) => (prev === sub.name ? '' : sub.name))}
+                      >
+                        {sub.name} ({sub.count})
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
@@ -1315,7 +1701,7 @@ export default function FoodApp() {
             <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '1rem', marginBottom: '1.5rem', color: 'var(--text-primary)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
                 <div style={{ background: 'var(--accent-soft)', padding: '0.75rem', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Map size={24} color="var(--accent-primary)" />
+                  <MapIcon size={24} color="var(--accent-primary)" />
                 </div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 'bold', fontSize: '1.1rem', marginBottom: '0.2rem' }}>Google 地圖儲存清單</div>
@@ -1448,6 +1834,38 @@ export default function FoodApp() {
                 </div>
               </>
             )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', marginBottom: '1rem', padding: '0.65rem 0.85rem', borderRadius: '8px', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
+              <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={importDedupEnabled}
+                    onChange={(e) => setImportDedupEnabled(e.target.checked)}
+                  />
+                  自動過濾重複地點（跨現有清單去重）
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={importAutoClassify}
+                    onChange={(e) => setImportAutoClassify(e.target.checked)}
+                  />
+                  匯入時自動 AI 分類（大類 / 國家 / 子分類）
+                </label>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.76rem' }}>排除關鍵字：</span>
+                <input
+                  type="text"
+                  className="input-field"
+                  value={importIgnoreKeywords}
+                  onChange={(e) => setImportIgnoreKeywords(e.target.value)}
+                  placeholder="例：7-11, 全家, 停車場"
+                  style={{ flex: 1, minWidth: '180px', padding: '0.28rem 0.5rem', fontSize: '0.78rem' }}
+                />
+              </div>
+            </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem' }}>
               <button className="btn btn-ghost" onClick={closeImportModal}>取消</button>

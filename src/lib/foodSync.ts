@@ -1,11 +1,16 @@
 import { readFileContent, createFile, updateFile, resolveFileInSubpathOrRoot, DRIVE_PATHS } from './drive';
 import { isOfflineCacheEnabled } from './offlineCache';
 
+export type PlaceDomain = 'food' | 'kids_spots' | 'hotel' | 'shopping_other';
+
 export interface FoodPlace {
   id: string;
   name: string;
   note?: string;
   url?: string;
+  domain?: PlaceDomain;
+  country?: string;
+  subCategory?: string;
 }
 
 export interface FoodList {
