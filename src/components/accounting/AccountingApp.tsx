@@ -199,10 +199,11 @@ export default function AccountingApp() {
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [selectedAccount, setSelectedAccount] = useState('');
   const [pendingReceiptFile, setPendingReceiptFile] = useState<File | null>(null);
-  const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
   const [isParsingReceipt, setIsParsingReceipt] = useState(false);
   const [receiptAiStatus, setReceiptAiStatus] = useState('');
   const receiptInputRef = useRef<HTMLInputElement>(null);
+  const quickReceiptInputRef = useRef<HTMLInputElement>(null);
+  const bgReceiptTimerRef = useRef<number | null>(null);
   const [viewingReceipt, setViewingReceipt] = useState<{ url: string; name: string } | null>(null);
   const [isLoadingReceiptUrl, setIsLoadingReceiptUrl] = useState(false);
   const [note, setNote] = useState('');
@@ -570,66 +571,181 @@ export default function AccountingApp() {
     setCurrentMonth('');
   };
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!amount || isNaN(Number(amount))) return;
-    
-    const type: 'income' | 'expense' = recordType === 'income' ? 'income' : 'expense';
-    let receiptFileId: string | undefined;
-    let receiptFileName: string | undefined;
-
-    if (pendingReceiptFile && token && folderId) {
-      setIsUploadingReceipt(true);
-      try {
-        const uploaded = await uploadReceiptImage(token, folderId, pendingReceiptFile);
-        receiptFileId = uploaded.fileId;
-        receiptFileName = uploaded.fileName;
-      } catch (err) {
-        console.error('Receipt upload failed:', err);
-        alert('發票照片上傳失敗，紀錄仍會先儲存。');
-      } finally {
-        setIsUploadingReceipt(false);
-      }
+  const submitReceiptInBackground = async (
+    file: File,
+    options?: {
+      presetAmount?: number;
+      presetDate?: string;
+      presetCategory?: string;
+      presetNote?: string;
+      presetAccount?: string;
+      presetType?: 'income' | 'expense';
     }
-    
-    const newRecord: AccountingRecord = {
-      id: crypto.randomUUID(),
-      date,
-      type,
-      amount: Number(amount),
-      category,
-      note,
+  ) => {
+    const recordId = crypto.randomUUID();
+    const hasPresetAmt = Boolean(options?.presetAmount && options.presetAmount > 0);
+    const fallbackDate = options?.presetDate || date;
+    const fallbackCategory = options?.presetCategory || category || '雜支';
+    const fallbackType: 'income' | 'expense' = options?.presetType || 'expense';
+
+    const placeholder: AccountingRecord = {
+      id: recordId,
+      date: fallbackDate,
+      type: fallbackType,
+      amount: hasPresetAmt ? Math.round(options!.presetAmount!) : 0,
+      category: fallbackCategory,
+      note: options?.presetNote || (hasPresetAmt ? '⏳ 上傳發票照片中...' : '⏳ 背景上傳與 AI 辨識發票中...'),
       timestamp: Date.now(),
       isFixed: false,
       isCreditCard: false,
       creator: userInfo?.name || undefined,
-      account: selectedAccount.trim() || undefined,
+      account: options?.presetAccount || selectedAccount.trim() || undefined,
+    };
+
+    const nextWithPlaceholder = [placeholder, ...recordsRef.current];
+    recordsRef.current = nextWithPlaceholder;
+    setRecords(nextWithPlaceholder);
+
+    if (bgReceiptTimerRef.current) window.clearTimeout(bgReceiptTimerRef.current);
+    setReceiptAiStatus(hasPresetAmt ? '⏳ 紀錄已新增，發票照片背景上傳中...' : '⏳ 照片已排入背景上傳與 AI 辨識，可繼續操作...');
+
+    const uploadPromise =
+      token && folderId ? uploadReceiptImage(token, folderId, file) : Promise.resolve(null);
+    const parsePromise =
+      !hasPresetAmt && token && (typeof navigator === 'undefined' || navigator.onLine)
+        ? parseReceiptImage(token, file, availableCategories)
+        : Promise.resolve(null);
+
+    const [uploadOutcome, parseOutcome] = await Promise.allSettled([uploadPromise, parsePromise]);
+
+    let receiptFileId: string | undefined;
+    let receiptFileName: string | undefined;
+    if (uploadOutcome.status === 'fulfilled' && uploadOutcome.value) {
+      receiptFileId = uploadOutcome.value.fileId;
+      receiptFileName = uploadOutcome.value.fileName;
+    }
+
+    const aiRes = parseOutcome.status === 'fulfilled' ? parseOutcome.value : null;
+    const finalAmount = hasPresetAmt
+      ? Math.round(options!.presetAmount!)
+      : aiRes?.amount && aiRes.amount > 0
+      ? Math.round(aiRes.amount)
+      : 0;
+    const finalDate =
+      !hasPresetAmt && aiRes?.date && /^\d{4}-\d{2}-\d{2}$/.test(aiRes.date)
+        ? aiRes.date
+        : fallbackDate;
+    const finalCategory =
+      !hasPresetAmt && aiRes?.category && availableCategories.includes(aiRes.category)
+        ? aiRes.category
+        : fallbackCategory;
+    const finalNote = options?.presetNote
+      ? options.presetNote
+      : aiRes?.note
+      ? aiRes.note
+      : finalAmount > 0
+      ? file.name
+      : `【發票待補金額】${file.name}`;
+
+    const finalizedRecord: AccountingRecord = {
+      ...placeholder,
+      date: finalDate,
+      amount: finalAmount,
+      category: finalCategory,
+      note: finalNote,
+      timestamp: Date.now(),
       receiptFileId,
       receiptFileName,
     };
-    
-    const targetMonth = date.substring(0, 7);
-    const updatedRecords = [newRecord, ...records];
-    setRecords(updatedRecords);
-    
-    // Reset form partially
+
+    const updated = recordsRef.current.map((r) => (r.id === recordId ? finalizedRecord : r));
+    recordsRef.current = updated;
+    setRecords(updated);
+
+    if (token && folderId) {
+      const targetMonth = finalDate.substring(0, 7);
+      const targetMonthRecords = updated.filter((r) => r.date.startsWith(targetMonth));
+      await saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords);
+    }
+
+    if (hasPresetAmt) {
+      setReceiptAiStatus(
+        receiptFileId ? '✨ 發票照片已於背景上傳完成' : '⚠️ 紀錄已存，但照片上傳失敗'
+      );
+    } else if (finalAmount > 0) {
+      setReceiptAiStatus(`✨ 發票已於背景辨識入帳：$${finalAmount.toLocaleString()} ${finalCategory}`);
+    } else {
+      setReceiptAiStatus('⚠️ 背景上傳完成，但無法辨識金額，請於明細中編輯補填');
+    }
+    bgReceiptTimerRef.current = window.setTimeout(() => setReceiptAiStatus(''), 5000);
+  };
+
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericAmt = Number(amount);
+    const hasValidAmt = Boolean(amount && !isNaN(numericAmt) && numericAmt > 0);
+    if (!hasValidAmt && !pendingReceiptFile) return;
+
+    const type: 'income' | 'expense' = recordType === 'income' ? 'income' : 'expense';
+    const fileToProcess = pendingReceiptFile;
+    const curDate = date;
+    const curCategory = category;
+    const curNote = note.trim();
+    const curAccount = selectedAccount.trim();
+
+    // Reset form immediately so user never waits
     setAmount('');
     setNote('');
     setPendingReceiptFile(null);
-    setReceiptAiStatus('');
     if (receiptInputRef.current) receiptInputRef.current.value = '';
-    
-    // Trigger save to target month file on Google Drive
+
+    if (fileToProcess) {
+      void submitReceiptInBackground(fileToProcess, {
+        presetAmount: hasValidAmt ? numericAmt : undefined,
+        presetDate: curDate,
+        presetCategory: curCategory,
+        presetNote: curNote || undefined,
+        presetAccount: curAccount || undefined,
+        presetType: type,
+      });
+      return;
+    }
+
+    const newRecord: AccountingRecord = {
+      id: crypto.randomUUID(),
+      date: curDate,
+      type,
+      amount: numericAmt,
+      category: curCategory,
+      note: curNote,
+      timestamp: Date.now(),
+      isFixed: false,
+      isCreditCard: false,
+      creator: userInfo?.name || undefined,
+      account: curAccount || undefined,
+    };
+
+    const targetMonth = curDate.substring(0, 7);
+    const updatedRecords = [newRecord, ...records];
+    setRecords(updatedRecords);
+
     if (token && folderId) {
       const targetMonthRecords = updatedRecords.filter(r => r.date.startsWith(targetMonth));
       saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords);
     }
   };
 
-  const handleReceiptFileSelected = async (file: File | null) => {
+  const handleReceiptFileSelected = (file: File | null) => {
     setPendingReceiptFile(file);
-    setReceiptAiStatus('');
-    if (!file || !token) return;
+    if (!file) {
+      setReceiptAiStatus('');
+      return;
+    }
+    setReceiptAiStatus('已附加照片！可直接按「先傳照片」由背景自動 AI 辨識入帳，或點「先預覽辨識」');
+  };
+
+  const handlePreviewReceiptAi = async (file: File) => {
+    if (!token) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setReceiptAiStatus('離線中，照片將隨紀錄附加儲存（可手動填寫金額）');
       return;
@@ -656,7 +772,7 @@ export default function AccountingApp() {
       setReceiptAiStatus('✨ AI 已自動填入，請確認金額與分類後按「確認新增紀錄」');
     } catch (err) {
       console.warn('Receipt AI parse failed:', err);
-      setReceiptAiStatus('無法自動辨識（可手動填寫，照片仍會附加儲存）');
+      setReceiptAiStatus('無法自動辨識（可手動填寫，或直接先傳照片）');
     } finally {
       setIsParsingReceipt(false);
     }
@@ -1557,14 +1673,42 @@ export default function AccountingApp() {
         {/* Add Form */}
         <div className="glass-panel accounting-form" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div 
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', gap: '0.5rem', flexWrap: 'wrap' }}
             onClick={() => setIsFormExpanded(!isFormExpanded)}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               {isFormExpanded ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
               <h3 style={{ margin: 0 }}>新增紀錄</h3>
             </div>
+            <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <input
+                ref={quickReceiptInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void submitReceiptInBackground(file);
+                  if (quickReceiptInputRef.current) quickReceiptInputRef.current.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => quickReceiptInputRef.current?.click()}
+                style={{ padding: '0.32rem 0.65rem', fontSize: '0.78rem', border: '1px solid var(--accent-primary)', color: 'var(--accent-primary)' }}
+                title="選擇或拍攝發票照片後立即於背景上傳並由 AI 自動辨識入帳"
+              >
+                <Camera size={14} /> 拍照直接入帳
+              </button>
+            </div>
           </div>
+          {!isFormExpanded && receiptAiStatus && (
+            <div style={{ fontSize: '0.78rem', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <Sparkles size={13} />
+              <span>{receiptAiStatus}</span>
+            </div>
+          )}
           {isFormExpanded && (
             <form onSubmit={handleAdd} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
           <div className="accounting-form-row">
@@ -1588,7 +1732,7 @@ export default function AccountingApp() {
           </div>
           <div className="accounting-form-row">
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-              <input type="number" className="input-field" placeholder="請輸入金額（例：150）" value={amount} onChange={e => setAmount(e.target.value)} required />
+              <input type="number" className="input-field" placeholder={pendingReceiptFile ? '可留空由 AI 自動辨識金額' : '請輸入金額（例：150）'} value={amount} onChange={e => setAmount(e.target.value)} required={!pendingReceiptFile} />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
                 {[50, 100, 200, 500, 1000].map(val => (
                   <button
@@ -1666,7 +1810,7 @@ export default function AccountingApp() {
                   data-testid="receipt-file-input"
                   style={{ display: 'none' }}
                   onChange={e => {
-                    void handleReceiptFileSelected(e.target.files?.[0] || null);
+                    handleReceiptFileSelected(e.target.files?.[0] || null);
                   }}
                 />
                 <button
@@ -1677,18 +1821,18 @@ export default function AccountingApp() {
                   style={{ border: '1px solid var(--border-color)', fontSize: '0.82rem', padding: '0.5rem 0.75rem', flex: 1, justifyContent: 'center' }}
                 >
                   {isParsingReceipt ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
-                  {isParsingReceipt ? 'AI 辨識中...' : pendingReceiptFile ? pendingReceiptFile.name : '附加發票照片（自動 AI 辨識）'}
+                  {isParsingReceipt ? 'AI 辨識中...' : pendingReceiptFile ? pendingReceiptFile.name : '附加發票照片（免等，按送出背景辨識）'}
                 </button>
                 {pendingReceiptFile && !isParsingReceipt && (
                   <>
                     <button
                       type="button"
                       className="btn btn-ghost"
-                      onClick={() => void handleReceiptFileSelected(pendingReceiptFile)}
+                      onClick={() => void handlePreviewReceiptAi(pendingReceiptFile)}
                       style={{ padding: '0.35rem 0.5rem', fontSize: '0.74rem', border: '1px solid var(--border-color)' }}
-                      title="重新執行 AI 辨識"
+                      title="立即預覽 AI 辨識結果"
                     >
-                      <Sparkles size={13} /> 重辨識
+                      <Sparkles size={13} /> 先預覽辨識
                     </button>
                     <button
                       type="button"
@@ -1715,8 +1859,8 @@ export default function AccountingApp() {
             </div>
           </div>
           <input type="text" className="input-field" placeholder="備註（例：午餐／中油加油／日用品）" value={note} onChange={e => setNote(e.target.value)} />
-          <button type="submit" className="btn btn-primary" disabled={isUploadingReceipt} style={{ padding: '0.7rem 1rem', fontWeight: 600 }}>
-            <Plus size={18}/> {isUploadingReceipt ? '上傳發票中...' : '確認新增紀錄'}
+          <button type="submit" className="btn btn-primary" style={{ padding: '0.7rem 1rem', fontWeight: 600 }}>
+            <Plus size={18}/> {pendingReceiptFile && (!amount || Number(amount) <= 0) ? '先傳照片（背景 AI 辨識入帳）' : '確認新增紀錄'}
           </button>
             </form>
           )}
