@@ -55,28 +55,56 @@ export default async (req: Request) => {
     );
   }
 
-  // Verify Google OAuth access token
+  // Verify Google OAuth access token (userinfo first, fallback to tokeninfo)
   try {
+    let verifiedEmail = "";
+    let tokenValid = false;
+    let tokenAud = "";
+
     const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!userRes.ok) {
+    if (userRes.ok) {
+      const userInfo = (await userRes.json()) as { email?: string };
+      verifiedEmail = (userInfo.email || "").trim().toLowerCase();
+      tokenValid = true;
+    } else {
+      const infoRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`
+      );
+      if (infoRes.ok) {
+        const info = (await infoRes.json()) as { email?: string; aud?: string; azp?: string };
+        verifiedEmail = (info.email || "").trim().toLowerCase();
+        tokenAud = (info.aud || info.azp || "").trim();
+        tokenValid = true;
+      }
+    }
+
+    if (!tokenValid) {
       return Response.json(
         { ok: false, error: "Google 登入已逾時，請重新授權後再試" },
         { status: 401, headers: corsHeaders }
       );
     }
-    const userInfo = (await userRes.json()) as { email?: string };
+
     const allowListRaw = (process.env.ALLOWED_EMAILS || process.env.ALLOWED_RECEIPT_EMAILS || "").trim();
-    if (allowListRaw) {
+    if (allowListRaw && verifiedEmail) {
       const allowedEmails = new Set(
         allowListRaw
           .split(",")
           .map((e) => e.trim().toLowerCase())
           .filter(Boolean)
       );
-      const userEmail = (userInfo.email || "").trim().toLowerCase();
-      if (!userEmail || !allowedEmails.has(userEmail)) {
+      if (!allowedEmails.has(verifiedEmail)) {
+        return Response.json(
+          { ok: false, error: "此帳號未獲授權使用 AI 發票辨識" },
+          { status: 403, headers: corsHeaders }
+        );
+      }
+    } else if (allowListRaw && !verifiedEmail) {
+      const expectedClientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
+      const projectPrefix = expectedClientId.split("-")[0];
+      if (!tokenAud || (projectPrefix && !tokenAud.startsWith(`${projectPrefix}-`))) {
         return Response.json(
           { ok: false, error: "此帳號未獲授權使用 AI 發票辨識" },
           { status: 403, headers: corsHeaders }
