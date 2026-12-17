@@ -927,15 +927,23 @@ select.input-field option {
   }
   .food-container {
     padding: 0.75rem;
+    height: auto;
+    min-height: 100%;
   }
   .food-layout {
     flex-direction: column;
-    overflow-y: auto;
+    overflow: visible;
     gap: 1rem;
   }
   .food-sidebar {
     width: 100%;
+    max-height: none;
+  }
+  .food-sidebar-list {
     max-height: 220px;
+  }
+  .food-main {
+    overflow: visible !important;
   }
 }
 

@@ -171,6 +171,10 @@ export default function FoodApp() {
   // Search & list editing state
   const [listSearchQuery, setListSearchQuery] = useState('');
   const [placeSearchQuery, setPlaceSearchQuery] = useState('');
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 768 : true
+  );
+  const [isChipsExpanded, setIsChipsExpanded] = useState<boolean>(false);
   const [isRenamingList, setIsRenamingList] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [newPlaceName, setNewPlaceName] = useState('');
@@ -737,11 +741,22 @@ export default function FoodApp() {
       </div>
 
       <div className="food-layout">
-        {/* Left Panel: Lists Management + Search + Select All */}
+        {/* Left Panel: Collapsible Lists Management + Search + Select All */}
         <div className="food-sidebar">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
-            <h3 style={{ margin: 0, fontSize: '1.02rem' }}>我的清單 ({activeLists.length})</h3>
-            <div style={{ display: 'flex', gap: '0.25rem' }}>
+          <div
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}
+            onClick={() => setIsSidebarOpen((prev) => !prev)}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0 }}>
+              {isSidebarOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <h3 style={{ margin: 0, fontSize: '1.02rem', whiteSpace: 'nowrap' }}>我的清單 ({activeLists.length})</h3>
+              {!isSidebarOpen && (
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                  已選 {selectedListIds.size} 份・{candidatePool.available.length} 家
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '0.25rem' }} onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -763,139 +778,189 @@ export default function FoodApp() {
             </div>
           </div>
 
-          <div style={{ position: 'relative' }}>
-            <Search
-              size={14}
-              color="var(--text-secondary)"
-              style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
-            />
-            <input
-              type="text"
-              className="input-field"
-              placeholder="搜尋清單或餐廳..."
-              value={listSearchQuery}
-              onChange={(e) => setListSearchQuery(e.target.value)}
-              style={{ padding: '0.42rem 1.8rem 0.42rem 1.9rem', fontSize: '0.82rem' }}
-            />
-            {listSearchQuery && (
-              <button
-                type="button"
-                onClick={() => setListSearchQuery('')}
-                style={{
-                  position: 'absolute',
-                  right: '0.45rem',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--text-secondary)',
-                  cursor: 'pointer',
-                  padding: 0,
-                  display: 'inline-flex',
-                }}
-                aria-label="清除搜尋"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
-
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>
-              已選 <strong>{selectedListIds.size}</strong>/{activeLists.length} 份・共{' '}
-              <strong style={{ color: 'var(--accent-primary)' }}>{candidatePool.available.length}</strong> 家候選
-            </span>
-            {excludedNames.size > 0 && (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ padding: '0.1rem 0.35rem', fontSize: '0.7rem', color: 'var(--warning)' }}
-                onClick={() => setExcludedNames(new Set())}
-              >
-                <RotateCcw size={11} /> 重置排除({excludedNames.size})
-              </button>
-            )}
-          </div>
-
-          <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-            {isLoading ? (
-              <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}><Loader2 className="animate-spin" /></div>
-            ) : filteredSidebarLists.length === 0 ? (
-              <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem', fontSize: '0.85rem' }}>
-                {activeLists.length === 0 ? '尚未建立清單' : '找不到符合關鍵字的清單'}
-              </div>
-            ) : (
-              filteredSidebarLists.map((list) => (
-                <div
-                  key={list.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    padding: '0.65rem 0.7rem',
-                    background: activeListId === list.id ? 'var(--bg-dark)' : 'transparent',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    border: '1px solid',
-                    borderColor: activeListId === list.id ? 'var(--accent-primary)' : 'transparent',
-                  }}
-                  onClick={() => setActiveListId(list.id)}
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedListIds.has(list.id)}
-                    onChange={() => toggleListSelection(list.id)}
-                    onClick={(e) => e.stopPropagation()}
-                    style={{ cursor: 'pointer', width: '17px', height: '17px', flexShrink: 0 }}
-                  />
-                  <div style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.9rem' }}>
-                    {list.name} <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>({list.places.length})</span>
-                  </div>
+          {isSidebarOpen && (
+            <>
+              <div style={{ position: 'relative' }}>
+                <Search
+                  size={14}
+                  color="var(--text-secondary)"
+                  style={{ position: 'absolute', left: '0.6rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+                />
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="搜尋清單或餐廳..."
+                  value={listSearchQuery}
+                  onChange={(e) => setListSearchQuery(e.target.value)}
+                  style={{ padding: '0.42rem 1.8rem 0.42rem 1.9rem', fontSize: '0.82rem' }}
+                />
+                {listSearchQuery && (
                   <button
-                    className="btn btn-ghost"
-                    style={{ padding: '0.25rem' }}
-                    disabled={isSaving}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteList(list.id);
+                    type="button"
+                    onClick={() => setListSearchQuery('')}
+                    style={{
+                      position: 'absolute',
+                      right: '0.45rem',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--text-secondary)',
+                      cursor: 'pointer',
+                      padding: 0,
+                      display: 'inline-flex',
                     }}
-                    title="刪除此清單"
+                    aria-label="清除搜尋"
                   >
-                    <Trash2 size={14} color="var(--text-secondary)" />
+                    <X size={13} />
                   </button>
-                </div>
-              ))
-            )}
-          </div>
+                )}
+              </div>
+
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>
+                  已選 <strong>{selectedListIds.size}</strong>/{activeLists.length} 份・共{' '}
+                  <strong style={{ color: 'var(--accent-primary)' }}>{candidatePool.available.length}</strong> 家候選
+                </span>
+                {excludedNames.size > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ padding: '0.1rem 0.35rem', fontSize: '0.7rem', color: 'var(--warning)' }}
+                    onClick={() => setExcludedNames(new Set())}
+                  >
+                    <RotateCcw size={11} /> 重置排除({excludedNames.size})
+                  </button>
+                )}
+              </div>
+
+              <div className="food-sidebar-list" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                {isLoading ? (
+                  <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem' }}><Loader2 className="animate-spin" /></div>
+                ) : filteredSidebarLists.length === 0 ? (
+                  <div style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '2rem', fontSize: '0.85rem' }}>
+                    {activeLists.length === 0 ? '尚未建立清單' : '找不到符合關鍵字的清單'}
+                  </div>
+                ) : (
+                  filteredSidebarLists.map((list) => (
+                    <div
+                      key={list.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        padding: '0.65rem 0.7rem',
+                        background: activeListId === list.id ? 'var(--bg-dark)' : 'transparent',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        border: '1px solid',
+                        borderColor: activeListId === list.id ? 'var(--accent-primary)' : 'transparent',
+                      }}
+                      onClick={() => setActiveListId(list.id)}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedListIds.has(list.id)}
+                        onChange={() => toggleListSelection(list.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ cursor: 'pointer', width: '17px', height: '17px', flexShrink: 0 }}
+                      />
+                      <div style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.9rem' }}>
+                        {list.name} <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>({list.places.length})</span>
+                      </div>
+                      <button
+                        className="btn btn-ghost"
+                        style={{ padding: '0.25rem' }}
+                        disabled={isSaving}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteList(list.id);
+                        }}
+                        title="刪除此清單"
+                      >
+                        <Trash2 size={14} color="var(--text-secondary)" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Right Panel: Randomizer, Active List Editor & History */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '1.25rem', overflowY: 'auto', minWidth: 0 }}>
+        <div className="food-main" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '1.25rem', overflowY: 'auto', minWidth: 0 }}>
           {/* Randomizer Section */}
-          <div style={{ background: 'var(--bg-card)', padding: '1.5rem', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', textAlign: 'center' }}>
-            {/* Quick Chips Bar for one-tap list toggling */}
+          <div style={{ background: 'var(--bg-card)', padding: '1.25rem', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.9rem', textAlign: 'center' }}>
+            {/* Collapsible Quick Chips Bar */}
             {activeLists.length > 0 && (
-              <div className="food-quick-chips">
-                {activeLists.map((list) => {
-                  const selected = selectedListIds.has(list.id);
-                  return (
-                    <button
-                      key={`chip-${list.id}`}
-                      type="button"
-                      className={`btn ${selected ? 'btn-primary' : 'btn-ghost'}`}
-                      onClick={() => toggleListSelection(list.id)}
-                      style={{
-                        padding: '0.25rem 0.65rem',
-                        fontSize: '0.76rem',
-                        borderRadius: '999px',
-                        border: selected ? 'none' : '1px solid var(--border-color)',
-                      }}
-                    >
-                      {selected ? '✓ ' : ''}
-                      {list.name} ({list.places.length})
-                    </button>
-                  );
-                })}
+              <div style={{ width: '100%', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-subtle)' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsChipsExpanded((prev) => !prev)}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0.45rem 0.75rem',
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text-primary)',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  <span>
+                    快速切換清單（已選 {selectedListIds.size}/{activeLists.length} 份・共 {candidatePool.available.length} 家）
+                  </span>
+                  {isChipsExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                </button>
+                {isChipsExpanded && (
+                  <div style={{ padding: '0.5rem 0.65rem 0.65rem', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ padding: '0.18rem 0.45rem', fontSize: '0.72rem', border: '1px solid var(--border-color)' }}
+                        onClick={handleSelectAll}
+                      >
+                        全選
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ padding: '0.18rem 0.45rem', fontSize: '0.72rem', border: '1px solid var(--border-color)' }}
+                        onClick={handleDeselectAll}
+                      >
+                        全不選
+                      </button>
+                    </div>
+                    <div className="food-quick-chips" style={{ maxHeight: '180px', overflowY: 'auto' }}>
+                      {activeLists.map((list) => {
+                        const selected = selectedListIds.has(list.id);
+                        return (
+                          <button
+                            key={`chip-${list.id}`}
+                            type="button"
+                            className={`btn ${selected ? 'btn-primary' : 'btn-ghost'}`}
+                            onClick={() => toggleListSelection(list.id)}
+                            style={{
+                              padding: '0.25rem 0.65rem',
+                              fontSize: '0.76rem',
+                              borderRadius: '999px',
+                              border: selected ? 'none' : '1px solid var(--border-color)',
+                            }}
+                          >
+                            {selected ? '✓ ' : ''}
+                            {list.name} ({list.places.length})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
