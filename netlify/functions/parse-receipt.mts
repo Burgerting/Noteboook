@@ -167,7 +167,7 @@ export default async (req: Request) => {
 
   try {
     const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
