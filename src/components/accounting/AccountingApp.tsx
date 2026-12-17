@@ -16,6 +16,7 @@ import {
 import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats, AccountItem, TravelTripMeta, CategoryBudgets } from '../../lib/accountingSync';
 import { DEFAULT_ACCOUNTS } from '../../lib/accountingSync';
 import { readFileAsObjectUrl, uploadReceiptImage } from '../../lib/drive';
+import { parseReceiptImage } from '../../lib/receiptAi';
 import {
   buildExportSummary,
   exportRecordsToCsv,
@@ -24,7 +25,7 @@ import {
 } from '../../lib/accountingExport';
 import EditRecordModal from './EditRecordModal';
 import { PieChart as RePieChart, Pie, Cell, Tooltip as PieTooltip, ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, Tooltip as LineTooltip } from 'recharts';
-import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, ChevronLeft, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History, AlertTriangle, RotateCcw, X, Wallet, Download, Camera, FileSpreadsheet, Printer, Image as ImageIcon, Target } from 'lucide-react';
+import { Trash2, TrendingUp, TrendingDown, RefreshCw, ChevronDown, ChevronRight, ChevronLeft, FilterX, Plus, Settings, Edit2, Save, FileText, Pin, History, AlertTriangle, RotateCcw, X, Wallet, Download, Camera, FileSpreadsheet, Printer, Image as ImageIcon, Target, Sparkles, Loader2 } from 'lucide-react';
 import FixedExpensesModal from './FixedExpensesModal';
 import InstallmentsModal from './InstallmentsModal';
 import AccountsModal from './AccountsModal';
@@ -199,6 +200,8 @@ export default function AccountingApp() {
   const [selectedAccount, setSelectedAccount] = useState('');
   const [pendingReceiptFile, setPendingReceiptFile] = useState<File | null>(null);
   const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
+  const [isParsingReceipt, setIsParsingReceipt] = useState(false);
+  const [receiptAiStatus, setReceiptAiStatus] = useState('');
   const receiptInputRef = useRef<HTMLInputElement>(null);
   const [viewingReceipt, setViewingReceipt] = useState<{ url: string; name: string } | null>(null);
   const [isLoadingReceiptUrl, setIsLoadingReceiptUrl] = useState(false);
@@ -613,12 +616,49 @@ export default function AccountingApp() {
     setAmount('');
     setNote('');
     setPendingReceiptFile(null);
+    setReceiptAiStatus('');
     if (receiptInputRef.current) receiptInputRef.current.value = '';
     
     // Trigger save to target month file on Google Drive
     if (token && folderId) {
       const targetMonthRecords = updatedRecords.filter(r => r.date.startsWith(targetMonth));
       saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords);
+    }
+  };
+
+  const handleReceiptFileSelected = async (file: File | null) => {
+    setPendingReceiptFile(file);
+    setReceiptAiStatus('');
+    if (!file || !token) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setReceiptAiStatus('離線中，照片將隨紀錄附加儲存（可手動填寫金額）');
+      return;
+    }
+
+    setIsParsingReceipt(true);
+    setReceiptAiStatus('AI 正在辨識發票金額與明細...');
+    try {
+      const res = await parseReceiptImage(token, file, availableCategories);
+      if (res.amount && res.amount > 0) {
+        setAmount(String(Math.round(res.amount)));
+        setRecordType('expense');
+      }
+      if (res.date && /^\d{4}-\d{2}-\d{2}$/.test(res.date)) {
+        setDate(res.date);
+      }
+      if (res.category && availableCategories.includes(res.category)) {
+        setCategory(res.category);
+        setIsCustomCategory(false);
+      }
+      if (res.note) {
+        setNote(res.note);
+      }
+      setReceiptAiStatus('✨ AI 已自動填入，請確認金額與分類後按「確認新增紀錄」');
+    } catch (err) {
+      console.warn('Receipt AI parse failed:', err);
+      setReceiptAiStatus('無法自動辨識（可手動填寫，照片仍會附加儲存）');
+    } finally {
+      setIsParsingReceipt(false);
     }
   };
 
@@ -1617,36 +1657,60 @@ export default function AccountingApp() {
                 <option key={acc.id} value={acc.name}>{acc.name}</option>
               ))}
             </select>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-              <input
-                ref={receiptInputRef}
-                type="file"
-                accept="image/*"
-                data-testid="receipt-file-input"
-                style={{ display: 'none' }}
-                onChange={e => setPendingReceiptFile(e.target.files?.[0] || null)}
-              />
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => receiptInputRef.current?.click()}
-                style={{ border: '1px solid var(--border-color)', fontSize: '0.82rem', padding: '0.5rem 0.75rem', flex: 1, justifyContent: 'center' }}
-              >
-                <Camera size={15} /> {pendingReceiptFile ? pendingReceiptFile.name : '附加發票照片（選填）'}
-              </button>
-              {pendingReceiptFile && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <input
+                  ref={receiptInputRef}
+                  type="file"
+                  accept="image/*"
+                  data-testid="receipt-file-input"
+                  style={{ display: 'none' }}
+                  onChange={e => {
+                    void handleReceiptFileSelected(e.target.files?.[0] || null);
+                  }}
+                />
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => {
-                    setPendingReceiptFile(null);
-                    if (receiptInputRef.current) receiptInputRef.current.value = '';
-                  }}
-                  style={{ padding: '0.35rem', color: 'var(--danger)' }}
-                  aria-label="移除已選照片"
+                  onClick={() => receiptInputRef.current?.click()}
+                  disabled={isParsingReceipt}
+                  style={{ border: '1px solid var(--border-color)', fontSize: '0.82rem', padding: '0.5rem 0.75rem', flex: 1, justifyContent: 'center' }}
                 >
-                  <X size={15} />
+                  {isParsingReceipt ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
+                  {isParsingReceipt ? 'AI 辨識中...' : pendingReceiptFile ? pendingReceiptFile.name : '附加發票照片（自動 AI 辨識）'}
                 </button>
+                {pendingReceiptFile && !isParsingReceipt && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => void handleReceiptFileSelected(pendingReceiptFile)}
+                      style={{ padding: '0.35rem 0.5rem', fontSize: '0.74rem', border: '1px solid var(--border-color)' }}
+                      title="重新執行 AI 辨識"
+                    >
+                      <Sparkles size={13} /> 重辨識
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        setPendingReceiptFile(null);
+                        setReceiptAiStatus('');
+                        if (receiptInputRef.current) receiptInputRef.current.value = '';
+                      }}
+                      style={{ padding: '0.35rem', color: 'var(--danger)' }}
+                      aria-label="移除已選照片"
+                    >
+                      <X size={15} />
+                    </button>
+                  </>
+                )}
+              </div>
+              {(isParsingReceipt || receiptAiStatus) && (
+                <div style={{ fontSize: '0.75rem', color: isParsingReceipt ? 'var(--accent-primary)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                  {isParsingReceipt ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} color="var(--accent-primary)" />}
+                  <span>{receiptAiStatus}</span>
+                </div>
               )}
             </div>
           </div>
