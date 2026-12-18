@@ -90,7 +90,7 @@ export async function classifyPlacesWithAi(
   onProgress?: (done: number, total: number) => void
 ): Promise<ClassifiedPlaceMeta[]> {
   const results: ClassifiedPlaceMeta[] = [];
-  const batchSize = 80;
+  const batchSize = 150;
   const total = items.length;
 
   for (let i = 0; i < total; i += batchSize) {

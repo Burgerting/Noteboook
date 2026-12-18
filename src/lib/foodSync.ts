@@ -11,6 +11,7 @@ export interface FoodPlace {
   domain?: PlaceDomain;
   country?: string;
   subCategory?: string;
+  aiClassified?: boolean;
 }
 
 export interface FoodList {

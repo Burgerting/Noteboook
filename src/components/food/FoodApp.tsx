@@ -516,12 +516,14 @@ export default function FoodApp() {
     }
 
     let metas = acceptedNames.map((n) => inferPlaceMetaLocally(n, listName));
+    let usedAi = false;
     if (importAutoClassify && token && (typeof navigator === 'undefined' || navigator.onLine)) {
       try {
         metas = await classifyPlacesWithAi(
           token,
           acceptedNames.map((n) => ({ name: n, listName }))
         );
+        usedAi = true;
       } catch (err) {
         console.warn('AI classify during import failed, using local inference:', err);
       }
@@ -533,6 +535,7 @@ export default function FoodApp() {
       domain: metas[idx].domain,
       country: metas[idx].country,
       subCategory: metas[idx].subCategory,
+      aiClassified: usedAi,
     }));
 
     return { places, skippedDup, skippedIgnored };
@@ -545,33 +548,43 @@ export default function FoodApp() {
       return;
     }
 
-    const allItems: Array<{ listId: string; placeIdx: number; name: string; listName: string }> = [];
+    const unclassifiedItems: Array<{ listId: string; placeIdx: number; name: string; listName: string }> = [];
+    let alreadyClassifiedCount = 0;
     for (const l of activeLists) {
       l.places.forEach((p, idx) => {
-        allItems.push({ listId: l.id, placeIdx: idx, name: p.name, listName: l.name });
+        if (p.aiClassified) {
+          alreadyClassifiedCount += 1;
+        } else {
+          unclassifiedItems.push({ listId: l.id, placeIdx: idx, name: p.name, listName: l.name });
+        }
       });
     }
-    if (allItems.length === 0) return;
+
+    if (unclassifiedItems.length === 0) {
+      setAiOrganizeProgress(`✨ 所有 ${alreadyClassifiedCount} 個地點皆已由 AI 分類完成（消耗 0 次額度）`);
+      window.setTimeout(() => setAiOrganizeProgress(''), 4000);
+      return;
+    }
 
     if (
       !confirm(
-        `確定要使用 AI 重新分類整理目前 ${activeLists.length} 份清單（共 ${allItems.length} 個地點）嗎？\n將自動補齊大分類（美食／小孩放電／飯店／購物）、國家與子分類，並移除同清單重複地點。`
+        `偵測到 ${unclassifiedItems.length} 個尚未由 AI 分類的新地點（已分類的 ${alreadyClassifiedCount} 個會自動跳過），確定送交 AI 分類嗎？`
       )
     ) {
       return;
     }
 
     setIsAiOrganizing(true);
-    setAiOrganizeProgress(`準備分類 ${allItems.length} 筆...`);
+    setAiOrganizeProgress(`準備分類 ${unclassifiedItems.length} 筆未分類地點...`);
     try {
       const classified = await classifyPlacesWithAi(
         token,
-        allItems.map((it) => ({ name: it.name, listName: it.listName })),
+        unclassifiedItems.map((it) => ({ name: it.name, listName: it.listName })),
         (done, total) => setAiOrganizeProgress(`AI 分類中 ${done}/${total}...`)
       );
 
       const metaMap = new Map<string, (typeof classified)[number]>();
-      allItems.forEach((it, idx) => {
+      unclassifiedItems.forEach((it, idx) => {
         metaMap.set(`${it.listId}:${it.placeIdx}`, classified[idx]);
       });
 
@@ -594,6 +607,7 @@ export default function FoodApp() {
             country: aiMeta?.country || p.country || inferPlaceMetaLocally(p.name, l.name).country,
             subCategory:
               aiMeta?.subCategory || p.subCategory || inferPlaceMetaLocally(p.name, l.name).subCategory,
+            aiClassified: Boolean(aiMeta || p.aiClassified),
           });
         });
         return { ...l, places: nextPlaces, timestamp: Date.now() };
@@ -601,7 +615,7 @@ export default function FoodApp() {
 
       await saveLists(updatedLists);
       setAiOrganizeProgress(
-        `✨ 完成 AI 分類整理（共 ${allItems.length - removedDuplicates} 筆${removedDuplicates > 0 ? `，去除重複 ${removedDuplicates} 筆` : ''}）`
+        `✨ 已完成 ${unclassifiedItems.length} 筆新地點 AI 分類（略過已分類 ${alreadyClassifiedCount} 筆${removedDuplicates > 0 ? `，去除重複 ${removedDuplicates} 筆` : ''}）`
       );
       window.setTimeout(() => setAiOrganizeProgress(''), 5000);
     } catch (err) {
