@@ -51,7 +51,7 @@ export async function saveSharedFoldersToDrive(
     if (existing) {
       await updateFile(token, existing.id, content, 'application/json');
     } else {
-      await createFile(token, SETTINGS_FILENAME, content, personalFolderId, 'application/json');
+      await createFile(token, personalFolderId, SETTINGS_FILENAME, content, 'application/json');
     }
   } catch (err) {
     console.warn('Failed to sync shared folders to Drive:', err);

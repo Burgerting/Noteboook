@@ -88,10 +88,14 @@ export default async (req: Request) => {
           { status: 403, headers: corsHeaders }
         );
       }
-    } else if (allowListRaw && !verifiedEmail) {
-      const expectedClientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
-      const projectPrefix = expectedClientId.split("-")[0];
-      if (!tokenAud || (projectPrefix && !tokenAud.startsWith(`${projectPrefix}-`))) {
+    } else if (!verifiedEmail) {
+      const allowedClients = [
+        process.env.GOOGLE_CLIENT_ID || "",
+        process.env.GOOGLE_ANDROID_CLIENT_ID || "",
+      ]
+        .map((c) => c.trim())
+        .filter(Boolean);
+      if (!tokenAud || allowedClients.length === 0 || !allowedClients.includes(tokenAud)) {
         return Response.json(
           { ok: false, error: "此帳號未獲授權使用 AI 地點分類" },
           { status: 403, headers: corsHeaders }
@@ -154,10 +158,14 @@ export default async (req: Request) => {
 
   try {
     const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(22000),
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": geminiApiKey,
+        },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
@@ -178,7 +186,10 @@ export default async (req: Request) => {
     }
 
     const geminiJson = (await geminiRes.json()) as any;
-    const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+    const rawText = String(geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || "[]")
+      .trim()
+      .replace(/^```(?:json)?\s*\n?/i, "")
+      .replace(/\n?\s*```$/, "");
     const parsedArr = JSON.parse(rawText);
     const byIdx = new Map<number, { domain: string; country: string; subCategory: string }>();
 

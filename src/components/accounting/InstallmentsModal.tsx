@@ -9,9 +9,10 @@ interface InstallmentsModalProps {
   onClose: () => void;
   token: string;
   folderId: string;
+  onChanged?: (updated: Installment[]) => void;
 }
 
-export default function InstallmentsModal({ isOpen, onClose, token, folderId }: InstallmentsModalProps) {
+export default function InstallmentsModal({ isOpen, onClose, token, folderId, onChanged }: InstallmentsModalProps) {
   const { userInfo } = useAuth();
   const [installments, setInstallments] = useState<Installment[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -55,6 +56,7 @@ export default function InstallmentsModal({ isOpen, onClose, token, folderId }: 
     setError('');
     try {
       await saveInstallments(token, folderId, updated);
+      onChanged?.(updated);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2000);
     } catch (err) {
@@ -67,7 +69,7 @@ export default function InstallmentsModal({ isOpen, onClose, token, folderId }: 
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!category.trim() || !totalAmount || isNaN(Number(totalAmount)) || !terms || isNaN(Number(terms)) || !startDate) return;
+    if (!category.trim() || !totalAmount || isNaN(Number(totalAmount)) || Number(totalAmount) <= 0 || !terms || isNaN(Number(terms)) || Number(terms) <= 0 || !startDate) return;
     
     const newInstallment: Installment = {
       id: crypto.randomUUID(),

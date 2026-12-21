@@ -19,6 +19,7 @@ export default function TravelExpensesTab({ trip, onUpdate }: Props) {
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('');
   const [note, setNote] = useState('');
+  const [payer, setPayer] = useState(() => userInfo?.name || '未知使用者');
   const [date, setDate] = useState(() => {
     // Default to today if today is within trip dates, else start date
     const today = new Date().toISOString().split('T')[0];
@@ -54,8 +55,8 @@ export default function TravelExpensesTab({ trip, onUpdate }: Props) {
       amount: Number(amount),
       category: category || '其他',
       note,
-      payer: currentUser, // 預設付款人為自己
-      creator: currentUser, // 記錄者也是自己
+      payer: payer.trim() || currentUser,
+      creator: currentUser,
       timestamp: Date.now()
     };
 
@@ -100,7 +101,7 @@ export default function TravelExpensesTab({ trip, onUpdate }: Props) {
           {trip.budget > 0 && (
             <div style={{ textAlign: 'right' }}>
               <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>剩餘預算</div>
-              <div style={{ fontSize: '1.2rem', fontWeight: 600, color: remainingBudget >= 0 ? 'var(--text-primary)' : 'var(--danger-color)' }}>
+              <div style={{ fontSize: '1.2rem', fontWeight: 600, color: remainingBudget >= 0 ? 'var(--text-primary)' : 'var(--danger)' }}>
                 ${remainingBudget.toLocaleString()}
               </div>
             </div>
@@ -117,7 +118,7 @@ export default function TravelExpensesTab({ trip, onUpdate }: Props) {
               <div 
                 style={{ 
                   height: '100%', 
-                  background: budgetPercentage > 90 ? 'var(--danger-color)' : 'var(--accent-primary)',
+                  background: budgetPercentage > 90 ? 'var(--danger)' : 'var(--accent-primary)',
                   width: `${budgetPercentage}%`,
                   transition: 'width 0.3s ease'
                 }} 
@@ -157,9 +158,15 @@ export default function TravelExpensesTab({ trip, onUpdate }: Props) {
                 </datalist>
               </div>
               
-              <div className="form-group">
-                <label>備註</label>
-                <input type="text" value={note} onChange={e => setNote(e.target.value)} placeholder="花費明細..." />
+              <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label>付款人</label>
+                  <input type="text" value={payer} onChange={e => setPayer(e.target.value)} placeholder="誰先墊錢..." />
+                </div>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label>備註</label>
+                  <input type="text" value={note} onChange={e => setNote(e.target.value)} placeholder="花費明細..." />
+                </div>
               </div>
               
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>

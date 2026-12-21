@@ -77,12 +77,46 @@ export async function syncFoodLists(
   }
   
   let hasLocalChanges = false;
+
+  const mergePlacesByName = (base: FoodPlace[], incoming: FoodPlace[]): FoodPlace[] => {
+    const map = new Map<string, FoodPlace>();
+    const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+    for (const p of base) map.set(norm(p.name) || p.id, p);
+    for (const p of incoming) {
+      const k = norm(p.name) || p.id;
+      const prev = map.get(k);
+      if (!prev || (p.aiClassified && !prev.aiClassified)) {
+        map.set(k, { ...prev, ...p });
+      }
+    }
+    return Array.from(map.values());
+  };
   
   for (const local of localLists) {
     const existing = recordMap.get(local.id);
-    if (!existing || local.timestamp > existing.timestamp) {
+    if (!existing) {
       recordMap.set(local.id, local);
       hasLocalChanges = true;
+    } else if (local.timestamp > existing.timestamp) {
+      if (local.isDeleted || existing.isDeleted) {
+        recordMap.set(local.id, local);
+      } else {
+        // Newer local wins, while preserving places added concurrently on other devices unless deleted locally
+        recordMap.set(local.id, {
+          ...local,
+          places: local.places.length >= existing.places.length
+            ? mergePlacesByName(existing.places, local.places)
+            : local.places,
+        });
+      }
+      hasLocalChanges = true;
+    } else if (!local.isDeleted && !existing.isDeleted && local.places.length > existing.places.length) {
+      // Even if remote has slightly newer timestamp, keep newly added local places
+      const mergedPlaces = mergePlacesByName(existing.places, local.places);
+      if (mergedPlaces.length > existing.places.length) {
+        recordMap.set(local.id, { ...existing, places: mergedPlaces, timestamp: Math.max(existing.timestamp, local.timestamp) });
+        hasLocalChanges = true;
+      }
     }
   }
   

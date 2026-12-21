@@ -1,3 +1,5 @@
+import { refreshAuthToken } from './drive';
+
 export interface ParsedReceiptResult {
   amount?: number;
   date?: string;
@@ -14,11 +16,11 @@ function resolveReceiptApiUrl(): string {
   return 'https://pokeman-syncapp.netlify.app/api/parse-receipt';
 }
 
-async function compressImageToBase64(
+export async function compressImageToJpegBlob(
   file: File,
   maxDim: number = 1280,
   quality: number = 0.82
-): Promise<{ base64: string; mimeType: string }> {
+): Promise<Blob> {
   const objectUrl = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -41,12 +43,32 @@ async function compressImageToBase64(
     }
     ctx.drawImage(img, 0, 0, width, height);
 
-    const dataUrl = canvas.toDataURL('image/jpeg', quality);
-    const base64 = dataUrl.split(',')[1] || '';
-    return { base64, mimeType: 'image/jpeg' };
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('Canvas toBlob returned null'))),
+        'image/jpeg',
+        quality
+      );
+    });
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+
+async function compressImageToBase64(
+  file: File,
+  maxDim: number = 1280,
+  quality: number = 0.82
+): Promise<{ base64: string; mimeType: string }> {
+  const blob = await compressImageToJpegBlob(file, maxDim, quality);
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read compressed blob'));
+    reader.readAsDataURL(blob);
+  });
+  const base64 = dataUrl.split(',')[1] || '';
+  return { base64, mimeType: 'image/jpeg' };
 }
 
 export async function parseReceiptImage(
@@ -59,18 +81,27 @@ export async function parseReceiptImage(
     throw new Error('Empty image data');
   }
 
-  const res = await fetch(resolveReceiptApiUrl(), {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      imageBase64: base64,
-      mimeType,
-      categories,
-    }),
-  });
+  const doPost = (authToken: string) =>
+    fetch(resolveReceiptApiUrl(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        imageBase64: base64,
+        mimeType,
+        categories,
+      }),
+    });
+
+  let res = await doPost(token);
+  if (res.status === 401) {
+    const freshToken = await refreshAuthToken();
+    if (freshToken) {
+      res = await doPost(freshToken);
+    }
+  }
 
   const payload = (await res.json().catch(() => null)) as {
     ok?: boolean;

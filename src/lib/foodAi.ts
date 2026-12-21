@@ -1,4 +1,5 @@
 import type { PlaceDomain } from './foodSync';
+import { refreshAuthToken } from './drive';
 
 export const PLACE_DOMAINS: Array<{
   id: PlaceDomain;
@@ -95,14 +96,23 @@ export async function classifyPlacesWithAi(
 
   for (let i = 0; i < total; i += batchSize) {
     const chunk = items.slice(i, i + batchSize);
-    const res = await fetch(resolveClassifyApiUrl(), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ items: chunk }),
-    });
+    const doPost = (authToken: string) =>
+      fetch(resolveClassifyApiUrl(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ items: chunk }),
+      });
+
+    let res = await doPost(token);
+    if (res.status === 401) {
+      const freshToken = await refreshAuthToken();
+      if (freshToken) {
+        res = await doPost(freshToken);
+      }
+    }
 
     const payload = (await res.json().catch(() => null)) as {
       ok?: boolean;

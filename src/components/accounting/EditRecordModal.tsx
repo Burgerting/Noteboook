@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Save, Camera, Trash2, Loader2 } from 'lucide-react';
+import { X, Save, Camera, Trash2, Loader2, Eye } from 'lucide-react';
 import type { AccountingRecord, AccountItem } from '../../lib/accountingSync';
-import { uploadReceiptImage } from '../../lib/drive';
+import { uploadReceiptImage, readFileAsObjectUrl } from '../../lib/drive';
+import { compressImageToJpegBlob } from '../../lib/receiptAi';
 
 interface EditRecordModalProps {
   isOpen: boolean;
@@ -34,6 +35,8 @@ export default function EditRecordModal({
   const [receiptFileId, setReceiptFileId] = useState<string | undefined>(record.receiptFileId);
   const [receiptFileName, setReceiptFileName] = useState<string | undefined>(record.receiptFileName);
   const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const receiptInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -47,8 +50,18 @@ export default function EditRecordModal({
       setAccount(record.account || '');
       setReceiptFileId(record.receiptFileId);
       setReceiptFileName(record.receiptFileName);
+      setPreviewUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return null;
+      });
     }
   }, [isOpen, record]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   if (!isOpen) return null;
 
@@ -57,7 +70,8 @@ export default function EditRecordModal({
     if (!file || !token || !folderId) return;
     setIsUploadingReceipt(true);
     try {
-      const uploaded = await uploadReceiptImage(token, folderId, file);
+      const compressed = await compressImageToJpegBlob(file).catch(() => undefined);
+      const uploaded = await uploadReceiptImage(token, folderId, file, compressed);
       setReceiptFileId(uploaded.fileId);
       setReceiptFileName(uploaded.fileName);
     } catch (err) {
@@ -69,8 +83,35 @@ export default function EditRecordModal({
     }
   };
 
+  const handlePreviewReceipt = async () => {
+    if (!receiptFileId || !token) return;
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+      return;
+    }
+    setIsLoadingPreview(true);
+    try {
+      const url = await readFileAsObjectUrl(token, receiptFileId);
+      setPreviewUrl(url);
+    } catch {
+      alert('無法讀取發票照片');
+    } finally {
+      setIsLoadingPreview(false);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedAmt = parseInt(amount, 10);
+    if (!Number.isFinite(parsedAmt) || parsedAmt < 0) {
+      alert('請輸入有效金額');
+      return;
+    }
+    let cleanedNote = note;
+    if (parsedAmt > 0) {
+      cleanedNote = cleanedNote.replace(/^【(?:待AI辨識發票|發票待補金額|AI無法辨識，請手填)】[^\n]*\n?/g, '').trim();
+    }
     const parsedDetails = detailsText
       .split('\n')
       .map(s => s.trim())
@@ -78,9 +119,9 @@ export default function EditRecordModal({
     const updated: AccountingRecord = {
       ...record,
       date,
-      amount: parseInt(amount, 10),
+      amount: parsedAmt,
       category,
-      note,
+      note: cleanedNote,
       details: parsedDetails.length > 0 ? parsedDetails : undefined,
       account: account.trim() || undefined,
       receiptFileId,
@@ -195,10 +236,24 @@ export default function EditRecordModal({
                   <button
                     type="button"
                     className="btn btn-ghost"
+                    style={{ padding: '0.2rem 0.45rem', fontSize: '0.75rem', border: '1px solid var(--border-color)' }}
+                    onClick={handlePreviewReceipt}
+                    disabled={isLoadingPreview || !token}
+                  >
+                    {isLoadingPreview ? <Loader2 size={12} className="animate-spin" /> : <Eye size={12} />}
+                    {previewUrl ? '收合預覽' : '看圖'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
                     style={{ padding: '0.15rem', color: 'var(--danger)' }}
                     onClick={() => {
                       setReceiptFileId(undefined);
                       setReceiptFileName(undefined);
+                      if (previewUrl) {
+                        URL.revokeObjectURL(previewUrl);
+                        setPreviewUrl(null);
+                      }
                     }}
                     aria-label="移除發票照片"
                   >
@@ -207,6 +262,11 @@ export default function EditRecordModal({
                 </span>
               )}
             </div>
+            {previewUrl && (
+              <div style={{ marginTop: '0.5rem', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-color)', maxHeight: '260px', textAlign: 'center', background: 'rgba(0,0,0,0.2)' }}>
+                <img src={previewUrl} alt="發票照片預覽" style={{ maxWidth: '100%', maxHeight: '250px', objectFit: 'contain' }} />
+              </div>
+            )}
           </div>
 
           <div>

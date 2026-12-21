@@ -68,6 +68,7 @@ export interface PictureTrip {
   todo: Array<{ group: string; items: Array<{ t: string; s?: string }> }>;
   prep: Array<{ group: string; items: Array<{ t: string; s?: string }> }>;
   pack: Array<{ group: string; items: Array<{ t: string; s?: string }> }>;
+  checklistState?: Record<string, boolean>;
   budget?: number;
   expenses?: TravelExpense[];
 }

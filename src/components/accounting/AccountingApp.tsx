@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '../../store/AuthContext';
 import {
   syncAllAccountingRecordsWithStats,
@@ -16,7 +16,7 @@ import {
 import type { ChartOption, FixedExpense, Installment, AccountingRecord, SyncRunStats, AccountItem, TravelTripMeta, CategoryBudgets } from '../../lib/accountingSync';
 import { DEFAULT_ACCOUNTS } from '../../lib/accountingSync';
 import { readFileAsObjectUrl, uploadReceiptImage } from '../../lib/drive';
-import { parseReceiptImage } from '../../lib/receiptAi';
+import { compressImageToJpegBlob, parseReceiptImage } from '../../lib/receiptAi';
 import {
   buildExportSummary,
   exportRecordsToCsv,
@@ -206,8 +206,11 @@ export default function AccountingApp() {
   const bgReceiptTimerRef = useRef<number | null>(null);
   const [viewingReceipt, setViewingReceipt] = useState<{ url: string; name: string } | null>(null);
   const [isLoadingReceiptUrl, setIsLoadingReceiptUrl] = useState(false);
+  const getLocalDateStr = (d = new Date()) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
   const [note, setNote] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => getLocalDateStr());
   const [searchQuery, setSearchQuery] = useState('');
   
   // Custom Date Range State
@@ -370,8 +373,7 @@ export default function AccountingApp() {
 
   useEffect(() => {
     if (!isAndroidApp || !folderId || !hasLoadedOnce) return;
-    const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
+    const todayStr = getLocalDateStr();
     const ym = todayStr.substring(0, 7);
     let monthGeneralExpense = 0;
     let monthFixedExpense = 0;
@@ -580,13 +582,21 @@ export default function AccountingApp() {
       presetNote?: string;
       presetAccount?: string;
       presetType?: 'income' | 'expense';
+      isQuickHeader?: boolean;
     }
   ) => {
     const recordId = crypto.randomUUID();
     const hasPresetAmt = Boolean(options?.presetAmount && options.presetAmount > 0);
-    const fallbackDate = options?.presetDate || date;
-    const fallbackCategory = options?.presetCategory || category || '雜支';
-    const fallbackType: 'income' | 'expense' = options?.presetType || 'expense';
+    const fallbackDate = options?.isQuickHeader ? getLocalDateStr() : (options?.presetDate || date || getLocalDateStr());
+    const rawCat = options?.presetCategory || category || '吃飯';
+    const fallbackType: 'income' | 'expense' = options?.isQuickHeader ? 'expense' : (options?.presetType || 'expense');
+    const fallbackCategory = (fallbackType === 'expense' && DEFAULT_INCOME_CATEGORIES.includes(rawCat)) ? '吃飯' : rawCat;
+    const cleanPresetNote = options?.presetNote?.trim() || '';
+    const initialNote = hasPresetAmt
+      ? (cleanPresetNote || '⏳ 上傳發票照片中...')
+      : (cleanPresetNote
+          ? (cleanPresetNote.includes('待AI辨識發票') ? cleanPresetNote : `【待AI辨識發票】${cleanPresetNote}`)
+          : `【待AI辨識發票】${file.name}`);
 
     const placeholder: AccountingRecord = {
       id: recordId,
@@ -594,7 +604,7 @@ export default function AccountingApp() {
       type: fallbackType,
       amount: hasPresetAmt ? Math.round(options!.presetAmount!) : 0,
       category: fallbackCategory,
-      note: options?.presetNote || (hasPresetAmt ? '⏳ 上傳發票照片中...' : `【待AI辨識發票】${file.name}`),
+      note: initialNote,
       timestamp: Date.now(),
       isFixed: false,
       isCreditCard: false,
@@ -610,14 +620,15 @@ export default function AccountingApp() {
     setReceiptAiStatus(
       hasPresetAmt
         ? '⏳ 紀錄已新增，發票照片背景上傳中...'
-        : '📸 照片背景上傳中（存檔後將由 NAS 凌晨 02:00 統一打包 AI 辨識，節省額度）'
+        : '📸 照片壓縮與背景上傳中（存檔後將由 NAS 凌晨 02:00 統一打包 AI 辨識，節省額度）'
     );
 
     let receiptFileId: string | undefined;
     let receiptFileName: string | undefined;
     if (token && folderId) {
       try {
-        const uploaded = await uploadReceiptImage(token, folderId, file);
+        const compressed = await compressImageToJpegBlob(file).catch(() => undefined);
+        const uploaded = await uploadReceiptImage(token, folderId, file, compressed);
         receiptFileId = uploaded.fileId;
         receiptFileName = uploaded.fileName;
       } catch (err) {
@@ -625,8 +636,13 @@ export default function AccountingApp() {
       }
     }
 
+    const finalNote = hasPresetAmt
+      ? cleanPresetNote
+      : (receiptFileId ? initialNote : `⚠️ 照片上傳失敗（${file.name}）`);
+
     const finalizedRecord: AccountingRecord = {
       ...placeholder,
+      note: finalNote,
       timestamp: Date.now(),
       receiptFileId,
       receiptFileName,
@@ -636,10 +652,14 @@ export default function AccountingApp() {
     recordsRef.current = updated;
     setRecords(updated);
 
-    if (token && folderId) {
-      const targetMonth = fallbackDate.substring(0, 7);
-      const targetMonthRecords = updated.filter((r) => r.date.startsWith(targetMonth));
-      await saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords);
+    if (token && folderId && (receiptFileId || hasPresetAmt)) {
+      try {
+        const targetMonth = fallbackDate.substring(0, 7);
+        const targetMonthRecords = updated.filter((r) => r.date.startsWith(targetMonth));
+        await saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords);
+      } catch (err) {
+        console.error('Save month records after receipt upload failed:', err);
+      }
     }
 
     if (hasPresetAmt) {
@@ -700,12 +720,15 @@ export default function AccountingApp() {
     };
 
     const targetMonth = curDate.substring(0, 7);
-    const updatedRecords = [newRecord, ...records];
+    const updatedRecords = [newRecord, ...recordsRef.current];
+    recordsRef.current = updatedRecords;
     setRecords(updatedRecords);
 
     if (token && folderId) {
       const targetMonthRecords = updatedRecords.filter(r => r.date.startsWith(targetMonth));
-      saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords);
+      saveMonthAccountingRecords(token, folderId, targetMonth, targetMonthRecords).catch((err) => {
+        console.error('Failed to save accounting record:', err);
+      });
     }
   };
 
@@ -777,99 +800,104 @@ export default function AccountingApp() {
     setViewingReceipt(null);
   };
 
-  // Dynamic Generation of Fixed Expenses & Installments
+  // Dynamic Generation of Fixed Expenses & Installments (memoized)
   const validYmRegex = /^20\d{2}-\d{2}$/;
-  const dynamicFixedRecords: AccountingRecord[] = [];
-  let targetMonths: string[] = [];
-  if (currentMonth && validYmRegex.test(currentMonth)) {
-    targetMonths = [currentMonth];
-  } else {
-    // Generate all valid months across records, fixedExpenses, installments, and active custom date range
-    const allMonths = new Set<string>();
-    const addYm = (raw?: string) => {
-      if (!raw) return;
-      const ym = raw.substring(0, 7);
-      if (validYmRegex.test(ym)) allMonths.add(ym);
-    };
-    records.forEach(r => addYm(r.date));
-    fixedExpenses.forEach(f => {
-      addYm(f.startDate);
-      addYm(f.endDate);
-    });
-    installments.forEach(i => addYm(i.startDate));
-    addYm(startDate);
-    addYm(endDate);
-    const todayYm = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-    allMonths.add(todayYm);
-
-    const sorted = Array.from(allMonths).sort();
-    if (sorted.length > 0) {
-      const startYmFilter = startDate && validYmRegex.test(startDate.substring(0, 7)) ? startDate.substring(0, 7) : '';
-      const endYmFilter = endDate && validYmRegex.test(endDate.substring(0, 7)) ? endDate.substring(0, 7) : '';
-      const minYm = startYmFilter || sorted[0];
-      const maxYm = endYmFilter || sorted[sorted.length - 1];
-
-      if (minYm <= maxYm) {
-        const minDate = new Date(minYm + '-01T00:00:00');
-        const maxDate = new Date(maxYm + '-01T00:00:00');
-        const iterDate = new Date(minDate);
-        while (iterDate <= maxDate && targetMonths.length < 240) {
-          targetMonths.push(`${iterDate.getFullYear()}-${String(iterDate.getMonth() + 1).padStart(2, '0')}`);
-          iterDate.setMonth(iterDate.getMonth() + 1);
-        }
-      }
+  const dynamicFixedRecords = useMemo<AccountingRecord[]>(() => {
+    const out: AccountingRecord[] = [];
+    let targetMonths: string[] = [];
+    if (currentMonth && validYmRegex.test(currentMonth)) {
+      targetMonths = [currentMonth];
     } else {
-      targetMonths.push(todayYm);
-    }
-  }
-  
-  for (const ym of targetMonths) {
-    // Fixed Expenses
-    const validFixed = fixedExpenses.filter(f => (!f.startDate || f.startDate <= ym) && (!f.endDate || ym <= f.endDate));
-    for (const f of validFixed) {
-      const day = String(f.deductionDate || 1).padStart(2, '0');
-      dynamicFixedRecords.push({
-        id: `fixed-${f.id}-${ym}`,
-        date: `${ym}-${day}`,
-        type: f.type || 'expense',
-        amount: f.amount,
-        category: f.category,
-        note: f.note,
-        timestamp: 0,
-        isFixed: true,
-        creator: f.creator
+      const allMonths = new Set<string>();
+      const addYm = (raw?: string) => {
+        if (!raw) return;
+        const ym = raw.substring(0, 7);
+        if (validYmRegex.test(ym)) allMonths.add(ym);
+      };
+      records.forEach(r => addYm(r.date));
+      fixedExpenses.forEach(f => {
+        addYm(f.startDate);
+        addYm(f.endDate);
       });
+      installments.forEach(i => addYm(i.startDate));
+      addYm(startDate);
+      addYm(endDate);
+      const todayYm = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+      allMonths.add(todayYm);
+
+      const sorted = Array.from(allMonths).sort();
+      if (sorted.length > 0) {
+        const startYmFilter = startDate && validYmRegex.test(startDate.substring(0, 7)) ? startDate.substring(0, 7) : '';
+        const endYmFilter = endDate && validYmRegex.test(endDate.substring(0, 7)) ? endDate.substring(0, 7) : '';
+        const minYm = startYmFilter || sorted[0];
+        const maxYm = endYmFilter || sorted[sorted.length - 1];
+
+        if (minYm <= maxYm) {
+          const minDate = new Date(minYm + '-01T00:00:00');
+          const maxDate = new Date(maxYm + '-01T00:00:00');
+          const iterDate = new Date(minDate);
+          while (iterDate <= maxDate && targetMonths.length < 240) {
+            targetMonths.push(`${iterDate.getFullYear()}-${String(iterDate.getMonth() + 1).padStart(2, '0')}`);
+            iterDate.setMonth(iterDate.getMonth() + 1);
+          }
+        }
+      } else {
+        targetMonths.push(todayYm);
+      }
     }
 
-    // Installments
-    for (const inst of installments) {
-      if (ym < inst.startDate) continue;
-      const start = new Date(inst.startDate + '-01');
-      const now = new Date(ym + '-01');
-      let months = (now.getFullYear() - start.getFullYear()) * 12;
-      months -= start.getMonth();
-      months += now.getMonth();
-      const currentTerm = months + 1;
-      
-      if (currentTerm > 0 && currentTerm <= inst.terms) {
-        const amountPerTerm = Math.round((inst.totalAmount * (1 + (inst.interestRate || 0) / 100)) / inst.terms);
-        const termNote = `(第 ${currentTerm}/${inst.terms} 期)`;
-        const finalNote = inst.note ? `${inst.note} ${termNote}` : termNote;
-        
-        dynamicFixedRecords.push({
-          id: `inst-${inst.id}-${ym}`,
-          date: `${ym}-01`,
-          type: 'expense',
-          amount: amountPerTerm,
-          category: inst.category,
-          note: finalNote,
+    for (const ym of targetMonths) {
+      const [yStr, mStr] = ym.split('-');
+      const daysInMonth = new Date(Number(yStr), Number(mStr), 0).getDate();
+      // Fixed Expenses
+      const validFixed = fixedExpenses.filter(f => (!f.startDate || f.startDate <= ym) && (!f.endDate || ym <= f.endDate));
+      for (const f of validFixed) {
+        const clampedDay = Math.min(Math.max(1, f.deductionDate || 1), daysInMonth);
+        const day = String(clampedDay).padStart(2, '0');
+        out.push({
+          id: `fixed-${f.id}-${ym}`,
+          date: `${ym}-${day}`,
+          type: f.type || 'expense',
+          amount: f.amount,
+          category: f.category,
+          note: f.note,
           timestamp: 0,
           isFixed: true,
-          creator: inst.creator
+          creator: f.creator
         });
       }
+
+      // Installments
+      for (const inst of installments) {
+        if (ym < inst.startDate) continue;
+        const start = new Date(inst.startDate + '-01');
+        const now = new Date(ym + '-01');
+        let months = (now.getFullYear() - start.getFullYear()) * 12;
+        months -= start.getMonth();
+        months += now.getMonth();
+        const currentTerm = months + 1;
+
+        if (currentTerm > 0 && currentTerm <= inst.terms) {
+          const amountPerTerm = Math.round((inst.totalAmount * (1 + (inst.interestRate || 0) / 100)) / inst.terms);
+          const termNote = `(第 ${currentTerm}/${inst.terms} 期)`;
+          const finalNote = inst.note ? `${inst.note} ${termNote}` : termNote;
+
+          out.push({
+            id: `inst-${inst.id}-${ym}`,
+            date: `${ym}-01`,
+            type: 'expense',
+            amount: amountPerTerm,
+            category: inst.category,
+            note: finalNote,
+            timestamp: 0,
+            isFixed: true,
+            creator: inst.creator
+          });
+        }
+      }
     }
-  }
+    return out;
+  }, [currentMonth, records, fixedExpenses, installments, startDate, endDate]);
 
 
   const handleDelete = (id: string) => {
@@ -1002,7 +1030,10 @@ export default function AccountingApp() {
     }
   };
 
-  const activeRecords = [...records.filter(r => !r.isDeleted), ...dynamicFixedRecords];
+  const activeRecords = useMemo(
+    () => [...records.filter(r => !r.isDeleted), ...dynamicFixedRecords],
+    [records, dynamicFixedRecords]
+  );
   
   const getRecordSearchableText = (r: AccountingRecord) => {
     const detailsText = Array.isArray(r.details) ? r.details.join(' ') : '';
@@ -1018,14 +1049,14 @@ export default function AccountingApp() {
   };
 
   // Apply Search & Date Filter
-  const filteredActiveRecords = activeRecords.filter(r => {
+  const filteredActiveRecords = useMemo(() => activeRecords.filter(r => {
     if (startDate && r.date < startDate) return false;
     if (endDate && r.date > endDate) return false;
     
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
     return r.category.toLowerCase().includes(q) || getRecordSearchableText(r).toLowerCase().includes(q);
-  });
+  }), [activeRecords, startDate, endDate, searchQuery]);
 
   const enabledOptions = chartOptions.filter(o => o.enabled);
 
@@ -1063,7 +1094,7 @@ export default function AccountingApp() {
     return b.amount - a.amount;
   });
   
-  const todayIso = new Date().toISOString().split('T')[0];
+  const todayIso = getLocalDateStr();
 
   const renderRecordItem = (r: AccountingRecord) => {
     const details = Array.isArray(r.details) ? r.details.filter(Boolean) : [];
@@ -1244,15 +1275,19 @@ export default function AccountingApp() {
     ? linkedRecords.reduce((sum, r) => sum + (r.type === 'expense' ? r.amount : 0), 0)
     : 0;
 
-  // Duplicate groups among active general records matching (date, type, amount, category)
-  const duplicateMap = new Map<string, AccountingRecord[]>();
-  activeRecords.filter(r => !r.isFixed && !r.dedupIgnored).forEach(r => {
-    const key = `${r.date}|${r.type}|${r.amount}|${r.category}`;
-    const arr = duplicateMap.get(key) || [];
-    arr.push(r);
-    duplicateMap.set(key, arr);
-  });
-  const duplicateGroups = Array.from(duplicateMap.values()).filter(g => g.length >= 2);
+  // Duplicate groups among active general records matching (date, type, amount, category), excluding pending-AI placeholders
+  const duplicateGroups = useMemo(() => {
+    const duplicateMap = new Map<string, AccountingRecord[]>();
+    activeRecords
+      .filter(r => !r.isFixed && !r.dedupIgnored && !(r.amount === 0 && (r.note || '').includes('待AI辨識發票')))
+      .forEach(r => {
+        const key = `${r.date}|${r.type}|${r.amount}|${r.category}`;
+        const arr = duplicateMap.get(key) || [];
+        arr.push(r);
+        duplicateMap.set(key, arr);
+      });
+    return Array.from(duplicateMap.values()).filter(g => g.length >= 2);
+  }, [activeRecords]);
 
   // Group by category for pie chart (reflects date range, search, and checked trend options; highlights selectedCategory)
   const expenseByCategory = pieExpenses.reduce((acc, curr) => {
@@ -1662,7 +1697,7 @@ export default function AccountingApp() {
                 style={{ display: 'none' }}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) void submitReceiptInBackground(file);
+                  if (file) void submitReceiptInBackground(file, { isQuickHeader: true });
                   if (quickReceiptInputRef.current) quickReceiptInputRef.current.value = '';
                 }}
               />
@@ -2525,6 +2560,7 @@ export default function AccountingApp() {
           onClose={() => setIsInstallmentsModalOpen(false)}
           token={token}
           folderId={folderId}
+          onChanged={(updated) => setInstallments(updated)}
         />
       )}
       {isBudgetsModalOpen && (

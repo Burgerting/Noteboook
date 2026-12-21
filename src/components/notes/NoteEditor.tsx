@@ -384,7 +384,7 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
         const currentPending = getPendingNoteSync(note.id);
         const currentDraft = loadNoteDraft(note.id);
 
-        if (!currentPending) {
+        if (!currentPending && currentDraft === null) {
           serverBaseContentRef.current = serverText;
         }
 
@@ -799,12 +799,16 @@ export default function NoteEditor({ note, folderName = '', noteMeta, onUpdateMe
 </html>`);
     doc.close();
     iframe.contentWindow.focus();
+    const cleanupIframe = () => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    };
+    if (iframe.contentWindow) {
+      iframe.contentWindow.onafterprint = cleanupIframe;
+    }
     window.setTimeout(() => {
       iframe.contentWindow?.print();
-      window.setTimeout(() => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 1500);
-    }, 250);
+      window.setTimeout(cleanupIframe, 60000);
+    }, 300);
   };
 
   const handleShareNote = async () => {

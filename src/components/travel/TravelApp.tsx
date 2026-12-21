@@ -12,7 +12,9 @@ import TravelExpensesTab from './TravelExpensesTab';
 import { BookOpen, DollarSign, Upload, Download, RefreshCw, Cloud, WifiOff, Loader2 } from 'lucide-react';
 
 export default function TravelApp() {
-  const { token, activeFolderId: folderId, logout } = useAuth();
+  const { token, activeFolderId: folderId, refreshTokenSilently } = useAuth();
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   const [trips, setTrips] = useState<PictureTrip[]>([]);
   const tripsRef = useRef<PictureTrip[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -39,11 +41,12 @@ export default function TravelApp() {
   }, []);
 
   const fetchFromDrive = useCallback(async (notifyIframe: boolean) => {
-    if (!token || !folderId) return;
+    const activeToken = tokenRef.current;
+    if (!activeToken || !folderId) return;
     setIsSyncing(true);
     setStatusMsg('');
     try {
-      const res = await loadPictureTrips(token, folderId);
+      const res = await loadPictureTrips(activeToken, folderId);
       setTripsSynced(res.trips);
       setIsOffline(res.offline);
       setIsLoaded(true);
@@ -55,8 +58,13 @@ export default function TravelApp() {
       }
     } catch (err: any) {
       if (err?.message === 'UNAUTHORIZED') {
-        alert('Google 登入已過期，請重新登入');
-        logout();
+        const refreshed = await refreshTokenSilently();
+        if (refreshed) {
+          tokenRef.current = refreshed;
+          return fetchFromDrive(notifyIframe);
+        }
+        setStatusMsg('登入已逾時，請點上方橫幅續期（已保留畫面內容）');
+        setIsLoaded(true);
         return;
       }
       console.error('Failed to load picture trips', err);
@@ -65,7 +73,7 @@ export default function TravelApp() {
     } finally {
       setIsSyncing(false);
     }
-  }, [token, folderId, logout, postToIframe, setTripsSynced]);
+  }, [folderId, refreshTokenSilently, postToIframe, setTripsSynced]);
 
   useEffect(() => {
     setTripsSynced([]);
@@ -217,9 +225,14 @@ export default function TravelApp() {
           reply(false, null, 400, 'unknown_action');
         } catch (err: any) {
           if (err?.message === 'UNAUTHORIZED') {
-            reply(false, null, 401, 'unauthorized');
-            alert('Google 登入已過期，請重新登入');
-            logout();
+            const refreshed = await refreshTokenSilently();
+            if (refreshed) {
+              tokenRef.current = refreshed;
+              reply(false, null, 503, 'Token 已自動續期，請再點一次儲存');
+            } else {
+              reply(false, null, 401, '登入已逾時，請點上方橫幅續期後再儲存（畫面資料已保留）');
+              setStatusMsg('登入已逾時，請點上方橫幅續期');
+            }
           } else {
             console.error('Trip API error:', err);
             reply(false, null, 500, err?.message || '儲存失敗');
@@ -232,27 +245,28 @@ export default function TravelApp() {
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [token, folderId, isLoaded, logout, postToIframe, setTripsSynced]);
+  }, [folderId, isLoaded, refreshTokenSilently, postToIframe, setTripsSynced]);
 
   const handleImportChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !token || !folderId) return;
+    const activeToken = tokenRef.current;
+    if (!file || !activeToken || !folderId) return;
 
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
       const merged = mergeImportedTrips(tripsRef.current, parsed);
       setIsSyncing(true);
-      await savePictureTrips(token, folderId, merged);
+      await savePictureTrips(activeToken, folderId, merged);
       setTripsSynced(merged);
       setIsOffline(false);
       setStatusMsg(`已匯入並同步（共 ${merged.length} 本行程）`);
       postToIframe({ type: 'TRIP_REFRESH' });
     } catch (err: any) {
       if (err?.message === 'UNAUTHORIZED') {
-        alert('Google 登入已過期，請重新登入');
-        logout();
+        await refreshTokenSilently();
+        alert('登入憑證剛逾時，請再試一次匯入或點上方續期');
         return;
       }
       alert(err?.message || '匯入失敗，請確認選擇的是有效的行程 JSON 檔');
@@ -289,7 +303,8 @@ export default function TravelApp() {
     : null;
 
   const handleExpenseUpdate = async (updatedAdapted: Trip) => {
-    if (!activeTrip || !token || !folderId) return;
+    const activeToken = tokenRef.current;
+    if (!activeTrip || !activeToken || !folderId) return;
     const updatedPictureTrip: PictureTrip = {
       ...activeTrip,
       budget: updatedAdapted.budget,
@@ -301,13 +316,16 @@ export default function TravelApp() {
     setTripsSynced(nextList);
     try {
       setIsSyncing(true);
-      await savePictureTrips(token, folderId, nextList);
+      await savePictureTrips(activeToken, folderId, nextList);
       setIsOffline(false);
       setStatusMsg('');
+      if (iframeReadyRef.current) {
+        postToIframe({ type: 'TRIP_REFRESH' });
+      }
     } catch (err: any) {
       if (err?.message === 'UNAUTHORIZED') {
-        alert('Google 登入已過期，請重新登入');
-        logout();
+        await refreshTokenSilently();
+        setStatusMsg('登入憑證剛逾時，請再試一次或點上方橫幅續期');
       } else {
         alert('記帳儲存失敗，請檢查網路連線');
       }

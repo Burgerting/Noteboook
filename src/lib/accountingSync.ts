@@ -512,6 +512,25 @@ export async function syncAllAccountingRecords(
 }
 
 // Save records belonging to a specific month (e.g. "2026-07") and refresh local cache + cloud sync_index.json
+function mergeRecordArrays(remoteRecords: AccountingRecord[], localRecords: AccountingRecord[]): AccountingRecord[] {
+  const map = new Map<string, AccountingRecord>();
+  for (const r of remoteRecords) {
+    if (r && r.id) map.set(r.id, r);
+  }
+  for (const l of localRecords) {
+    if (l && l.id) {
+      const existing = map.get(l.id);
+      if (!existing || l.timestamp > existing.timestamp) {
+        map.set(l.id, l);
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return b.timestamp - a.timestamp;
+  });
+}
+
 export async function saveMonthAccountingRecords(
   token: string,
   folderId: string,
@@ -519,31 +538,86 @@ export async function saveMonthAccountingRecords(
   recordsForThisMonth: AccountingRecord[]
 ) {
   const monthFileName = `${yearMonth}-accounting.json`;
-  const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
-    token,
-    folderId,
-    DRIVE_PATHS.ACCOUNTING_MONTHLY,
-    monthFileName
-  );
-  const jsonStr = JSON.stringify(recordsForThisMonth, null, 2);
+  const cache = loadLocalAccountingCache(folderId);
 
-  const savedFile = fileInfo
-    ? await updateFile(token, fileInfo.id, jsonStr, 'application/json')
-    : await createFile(token, targetFolderId, monthFileName, jsonStr, 'application/json');
+  // Persist local state immediately so offline/transient failures never lose edits
+  cache.monthly[monthFileName] = {
+    ...(cache.monthly[monthFileName] || { fileId: '', modifiedTime: new Date().toISOString() }),
+    records: recordsForThisMonth,
+  };
+  saveLocalAccountingCache(folderId, cache);
+
+  let targetFileId = cache.monthly[monthFileName]?.fileId || '';
+  let mergedRecords = recordsForThisMonth;
+
+  if (!targetFileId) {
+    const { targetFolderId, file: fileInfo } = await resolveFileInSubpathOrRoot(
+      token,
+      folderId,
+      DRIVE_PATHS.ACCOUNTING_MONTHLY,
+      monthFileName
+    );
+    if (fileInfo) {
+      targetFileId = fileInfo.id;
+    } else {
+      const jsonStr = JSON.stringify(mergedRecords, null, 2);
+      const created = await createFile(token, targetFolderId, monthFileName, jsonStr, 'application/json');
+      const updatedIdx = await upsertSyncIndexEntries(token, folderId, [{ file: created, recordCount: mergedRecords.length }], 'web');
+      cache.monthly[monthFileName] = {
+        fileId: created.id,
+        modifiedTime: created.modifiedTime || new Date().toISOString(),
+        md5Checksum: created.md5Checksum,
+        rev: updatedIdx?.files[monthFileName]?.rev ?? 1,
+        records: mergedRecords,
+      };
+      cache.lastSyncedAt = new Date().toISOString();
+      saveLocalAccountingCache(folderId, cache);
+      return;
+    }
+  }
+
+  // Read-before-write merge by record id & timestamp to avoid overwriting concurrent NAS / family additions
+  try {
+    const remoteRaw = await readFileContent(token, targetFileId);
+    const remoteParsed = JSON.parse(remoteRaw);
+    if (Array.isArray(remoteParsed)) {
+      mergedRecords = mergeRecordArrays(remoteParsed, recordsForThisMonth);
+    }
+  } catch {
+    // If fileId became stale or unreadable, fallback to resolving path once
+    const { file: fallbackFile } = await resolveFileInSubpathOrRoot(
+      token,
+      folderId,
+      DRIVE_PATHS.ACCOUNTING_MONTHLY,
+      monthFileName
+    );
+    if (fallbackFile) {
+      targetFileId = fallbackFile.id;
+      try {
+        const remoteRaw = await readFileContent(token, targetFileId);
+        const remoteParsed = JSON.parse(remoteRaw);
+        if (Array.isArray(remoteParsed)) {
+          mergedRecords = mergeRecordArrays(remoteParsed, recordsForThisMonth);
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
+  const jsonStr = JSON.stringify(mergedRecords, null, 2);
+  const savedFile = await updateFile(token, targetFileId, jsonStr, 'application/json');
 
   const updatedIdx = await upsertSyncIndexEntries(
     token,
     folderId,
-    [{ file: savedFile, recordCount: recordsForThisMonth.length }],
+    [{ file: savedFile, recordCount: mergedRecords.length }],
     'web'
   );
-  const cache = loadLocalAccountingCache(folderId);
   cache.monthly[monthFileName] = {
     fileId: savedFile.id,
     modifiedTime: savedFile.modifiedTime || new Date().toISOString(),
     md5Checksum: savedFile.md5Checksum,
     rev: updatedIdx?.files[monthFileName]?.rev ?? ((cache.monthly[monthFileName]?.rev || 0) + 1),
-    records: recordsForThisMonth,
+    records: mergedRecords,
   };
   cache.lastSyncedAt = new Date().toISOString();
   saveLocalAccountingCache(folderId, cache);

@@ -84,6 +84,7 @@ export default function FixedExpensesModal({ isOpen, onClose, token, folderId, i
     
     const newExpense: FixedExpense = {
       id: crypto.randomUUID(),
+      type,
       category: category.trim(),
       note: note.trim(),
       amount: Number(amount),

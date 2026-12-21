@@ -29,7 +29,10 @@ export default function CreditCardTab() {
   const normalizeOwnerName = (name?: string) => {
     const trimmed = (name || '').trim();
     if (!trimmed) return '';
-    return trimmed === '陳奕廷' ? 'Enzo' : trimmed;
+    const lower = trimmed.toLowerCase();
+    if (lower === 'enzo' || lower.includes('enzo')) return 'Enzo';
+    if (lower === 'lily' || lower.includes('lily')) return 'Lily';
+    return trimmed;
   };
   
   // Form State
@@ -65,11 +68,11 @@ export default function CreditCardTab() {
     }
   };
 
-  const loadData = async () => {
+  const loadData = async (initialRecords?: CreditCardRecord[]) => {
     if (!token || !folderId) return;
     setIsLoading(true);
     try {
-      const syncedRecords = await syncCreditCards(token, folderId, records);
+      const syncedRecords = await syncCreditCards(token, folderId, initialRecords ?? records);
       updateRecords(syncedRecords);
     } catch (e) {
       console.error(e);
@@ -89,6 +92,7 @@ export default function CreditCardTab() {
     const filename = `${cacheKey}.json`;
 
     const loadCache = async () => {
+      let initialList: CreditCardRecord[] = [];
       let loaded = false;
       // 1. Try loading from physical FS first (if running on PC with Vite server)
       if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
@@ -96,7 +100,8 @@ export default function CreditCardTab() {
           const res = await fetch(`/api/local-fs/read?filename=${filename}`);
           if (res.ok) {
             const parsed = await res.json();
-            setRecords(parsed);
+            initialList = Array.isArray(parsed) ? parsed : [];
+            setRecords(initialList);
             loaded = true;
           }
         } catch (e) {
@@ -109,7 +114,9 @@ export default function CreditCardTab() {
         try {
           const cached = localStorage.getItem(cacheKey);
           if (cached) {
-            setRecords(JSON.parse(cached));
+            const parsed = JSON.parse(cached);
+            initialList = Array.isArray(parsed) ? parsed : [];
+            setRecords(initialList);
           } else {
             setRecords([]);
           }
@@ -118,25 +125,13 @@ export default function CreditCardTab() {
         }
       }
 
-      // 3. Fetch from cloud in background
-      loadData();
+      // 3. Fetch from cloud in background with the just-loaded local list
+      loadData(initialList);
     };
 
     loadCache();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [folderId]);
-
-  // 自動清理歷史紀錄中金額為 0 的帳單
-  useEffect(() => {
-    const hasZero = records.some(r => !r.isDeleted && r.amount === 0);
-    if (hasZero) {
-      const updated = records.map(r => (!r.isDeleted && r.amount === 0) ? { ...r, isDeleted: true, timestamp: Date.now() } : r);
-      updateRecords(updated);
-      if (token && folderId) {
-        syncCreditCards(token, folderId, updated).then(updateRecords);
-      }
-    }
-  }, [records, token, folderId]);
 
 
   const handleScanGmail = async () => {
@@ -254,7 +249,7 @@ export default function CreditCardTab() {
   };
 
   const handleEditRecord = (id: string, field: 'bank' | 'amount' | 'note', value: any) => {
-    updateRecords(records.map(r => r.id === id ? { ...r, [field]: value } : r));
+    updateRecords(records.map(r => r.id === id ? { ...r, [field]: value, timestamp: Date.now() } : r));
     setDirtyIds(prev => {
       const next = new Set(prev);
       next.add(id);
@@ -323,7 +318,7 @@ export default function CreditCardTab() {
             <CreditCard size={24} color="var(--accent-primary)" />
             信用卡帳單
           </h2>
-          <button className="btn btn-ghost" onClick={loadData} disabled={isLoading}>
+          <button className="btn btn-ghost" onClick={() => loadData()} disabled={isLoading}>
             <RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />
             Sync
           </button>

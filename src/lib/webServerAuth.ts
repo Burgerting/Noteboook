@@ -67,30 +67,38 @@ export async function startWebServerLogin(hint?: string): Promise<void> {
   window.location.assign(apiUrl.toString());
 }
 
+let inFlightRefreshPromise: Promise<{ accessToken: string; expiresIn: number } | null> | null = null;
+
 export async function refreshWebServerToken(): Promise<{
   accessToken: string;
   expiresIn: number;
 } | null> {
-  try {
-    const res = await fetch('/api/auth/refresh', {
-      method: 'POST',
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      ok?: boolean;
-      access_token?: string;
-      expires_in?: number;
-    };
-    if (!data.ok || !data.access_token) return null;
-    return {
-      accessToken: data.access_token,
-      expiresIn: Number(data.expires_in) || 3600,
-    };
-  } catch {
-    return null;
-  }
+  if (inFlightRefreshPromise) return inFlightRefreshPromise;
+  inFlightRefreshPromise = (async () => {
+    try {
+      const res = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        access_token?: string;
+        expires_in?: number;
+      };
+      if (!data.ok || !data.access_token) return null;
+      return {
+        accessToken: data.access_token,
+        expiresIn: Number(data.expires_in) || 3600,
+      };
+    } catch {
+      return null;
+    } finally {
+      inFlightRefreshPromise = null;
+    }
+  })();
+  return inFlightRefreshPromise;
 }
 
 export async function logoutWebServerAuth(): Promise<void> {

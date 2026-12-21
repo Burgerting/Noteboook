@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '../../store/AuthContext';
-import { syncFoodLists, loadCachedFoodLists } from '../../lib/foodSync';
+import { syncFoodLists, loadCachedFoodLists, saveCachedFoodLists } from '../../lib/foodSync';
 import type { FoodList, FoodPlace, PlaceDomain } from '../../lib/foodSync';
 import {
   PLACE_DOMAINS,
@@ -168,6 +168,10 @@ function parseMultiListSections(rawText: string): Array<{ name: string; places: 
 export default function FoodApp() {
   const { token, activeFolderId: folderId } = useAuth();
   const [lists, setLists] = useState<FoodList[]>([]);
+  const listsRef = useRef<FoodList[]>(lists);
+  listsRef.current = lists;
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isReloadingCloud, setIsReloadingCloud] = useState(false);
@@ -257,7 +261,8 @@ export default function FoodApp() {
   };
 
   useEffect(() => {
-    if (!token || !folderId) return;
+    const activeToken = tokenRef.current;
+    if (!activeToken || !folderId) return;
 
     const cached = loadCachedFoodLists(folderId);
     if (cached.length > 0) {
@@ -275,7 +280,7 @@ export default function FoodApp() {
       return;
     }
 
-    syncFoodLists(token, folderId, [])
+    syncFoodLists(activeToken, folderId, [])
       .then((fetched) => {
         setIsOfflineCache(false);
         setLists(fetched);
@@ -294,7 +299,8 @@ export default function FoodApp() {
         }
       })
       .finally(() => setIsLoading(false));
-  }, [token, folderId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(token), folderId]);
 
   const activeLists = useMemo(() => lists.filter((l) => !l.isDeleted), [lists]);
 
@@ -422,11 +428,22 @@ export default function FoodApp() {
   }, [activeListId]);
 
   const saveLists = async (newLists: FoodList[]) => {
+    listsRef.current = newLists;
     setLists(newLists);
-    if (token && folderId) {
+    if (folderId) {
+      saveCachedFoodLists(folderId, newLists);
+    }
+    const activeToken = tokenRef.current;
+    if (activeToken && folderId) {
       setIsSaving(true);
       try {
-        await syncFoodLists(token, folderId, newLists);
+        const synced = await syncFoodLists(activeToken, folderId, newLists);
+        listsRef.current = synced;
+        setLists(synced);
+        setIsOfflineCache(false);
+      } catch (err) {
+        console.warn('saveLists cloud sync failed, kept local cache:', err);
+        setIsOfflineCache(true);
       } finally {
         setIsSaving(false);
       }
@@ -589,18 +606,22 @@ export default function FoodApp() {
       });
 
       let removedDuplicates = 0;
-      const updatedLists = lists.map((l) => {
+      const nowTs = Date.now();
+      const updatedLists = listsRef.current.map((l) => {
         if (l.isDeleted) return l;
         const seenInList = new Set<string>();
         const nextPlaces: FoodPlace[] = [];
+        let listModified = false;
         l.places.forEach((p, idx) => {
           const norm = normalizePlaceNameForDedup(p.name);
           if (norm && seenInList.has(norm)) {
             removedDuplicates += 1;
+            listModified = true;
             return;
           }
           if (norm) seenInList.add(norm);
           const aiMeta = metaMap.get(`${l.id}:${idx}`);
+          if (aiMeta) listModified = true;
           nextPlaces.push({
             ...p,
             domain: aiMeta?.domain || p.domain || inferPlaceMetaLocally(p.name, l.name).domain,
@@ -610,7 +631,7 @@ export default function FoodApp() {
             aiClassified: Boolean(aiMeta || p.aiClassified),
           });
         });
-        return { ...l, places: nextPlaces, timestamp: Date.now() };
+        return listModified ? { ...l, places: nextPlaces, timestamp: nowTs } : l;
       });
 
       await saveLists(updatedLists);
@@ -852,25 +873,33 @@ export default function FoodApp() {
   };
 
   const handleSaveRenameList = async () => {
-    if (!currentActiveList || isSaving) return;
+    if (!currentActiveList || isSaving || isAiOrganizing) return;
     const nextName = renameDraft.trim();
     if (!nextName) return;
-    const updated = lists.map((l) =>
-      l.id === currentActiveList.id ? { ...l, name: nextName, timestamp: Date.now() } : l
+    const updated = listsRef.current.map((l) =>
+      l.id === currentActiveList.id
+        ? {
+            ...l,
+            name: nextName,
+            places: l.places.map((p) => ({ ...p, aiClassified: false })),
+            timestamp: Date.now(),
+          }
+        : l
     );
     setIsRenamingList(false);
     await saveLists(updated);
   };
 
   const handleAddSinglePlace = async () => {
-    if (!currentActiveList || isSaving) return;
+    if (!currentActiveList || isSaving || isAiOrganizing) return;
     const name = newPlaceName.trim();
     if (!name) return;
-    if (currentActiveList.places.some((p) => p.name.trim() === name)) {
+    const normNew = normalizePlaceNameForDedup(name);
+    if (currentActiveList.places.some((p) => normalizePlaceNameForDedup(p.name) === normNew || p.name.trim() === name)) {
       alert('這家餐廳已經在清單裡囉！');
       return;
     }
-    const updated = lists.map((l) =>
+    const updated = listsRef.current.map((l) =>
       l.id === currentActiveList.id
         ? { ...l, places: [...l.places, { id: crypto.randomUUID(), name }], timestamp: Date.now() }
         : l
@@ -1629,14 +1658,16 @@ export default function FoodApp() {
                       <button
                         type="button"
                         onClick={() => handleRemoveSinglePlace(place.id)}
-                        disabled={isSaving}
+                        disabled={isSaving || isAiOrganizing}
                         style={{
                           background: 'none',
                           border: 'none',
                           color: 'var(--text-secondary)',
                           cursor: 'pointer',
-                          padding: 0,
+                          padding: '4px 6px',
+                          marginLeft: '4px',
                           display: 'inline-flex',
+                          alignItems: 'center',
                         }}
                         aria-label={`刪除 ${place.name}`}
                         title="從清單移除"

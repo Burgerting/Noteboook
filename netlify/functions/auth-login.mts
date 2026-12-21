@@ -15,6 +15,7 @@ export default async (req: Request, context: Context) => {
   const reqUrl = new URL(req.url);
   const hint = (reqUrl.searchParams.get("hint") || "").trim();
   const mode = (reqUrl.searchParams.get("mode") || "").trim();
+  const forceConsent = reqUrl.searchParams.get("force_consent") === "1";
   const state = createSignedState(cfg.cookieKey);
   const origin = getOrigin(req, context);
   const redirectUri = `${origin}/api/auth/callback`;
@@ -25,7 +26,7 @@ export default async (req: Request, context: Context) => {
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("scope", GOOGLE_OAUTH_SCOPES);
   authUrl.searchParams.set("access_type", "offline");
-  authUrl.searchParams.set("prompt", "consent");
+  authUrl.searchParams.set("prompt", forceConsent ? "consent" : "select_account");
   authUrl.searchParams.set("include_granted_scopes", "true");
   authUrl.searchParams.set("state", state);
   if (hint) {

@@ -22,6 +22,16 @@ export function setDriveTokenRefresher(fn: (() => Promise<string | null>) | null
   tokenRefresher = fn;
 }
 
+export async function refreshAuthToken(): Promise<string | null> {
+  if (!tokenRefresher) return null;
+  if (!inflightRefresh) {
+    inflightRefresh = tokenRefresher().finally(() => {
+      inflightRefresh = null;
+    });
+  }
+  return inflightRefresh;
+}
+
 export function clearDriveFolderCache() {
   folderPathCache.clear();
 }
@@ -274,17 +284,21 @@ export async function readFileAsObjectUrl(token: string, fileId: string): Promis
 export async function uploadReceiptImage(
   token: string,
   rootFolderId: string,
-  file: File
+  file: File,
+  compressedBlob?: Blob
 ): Promise<{ fileId: string; fileName: string }> {
   const receiptsFolderId = await ensureFolderPath(token, rootFolderId, DRIVE_PATHS.ACCOUNTING_RECEIPTS);
-  const cleanedName = file.name.replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_');
-  const safeName = `receipt_${Date.now()}_${cleanedName}`;
+  const cleanedBase = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, '_');
+  const ext = compressedBlob ? 'jpg' : (file.name.split('.').pop()?.replace(/[^a-zA-Z0-9]/g, '') || 'jpg');
+  const safeName = `receipt_${Date.now()}_${cleanedBase}.${ext}`;
+  const payload = compressedBlob || file;
+  const mime = compressedBlob ? 'image/jpeg' : (file.type || 'image/jpeg');
   const created = await createFile(
     token,
     receiptsFolderId,
     safeName,
-    file,
-    file.type || 'image/jpeg'
+    payload,
+    mime
   );
   return { fileId: created.id, fileName: created.name };
 }

@@ -5,17 +5,21 @@ import {
   getNoteContent,
   createNote,
   deleteNote,
+  syncNote,
   getNotesWorkspaceMeta,
   saveNotesWorkspaceMeta,
   loadCachedNotesList,
   loadCachedNoteContent,
   loadCachedNotesMeta,
+  loadNoteDraft,
+  clearNoteDraft,
+  getPendingNoteSync,
+  removePendingNoteSync,
   flushPendingNoteSyncs,
   getPendingNoteIds,
   NOTE_SYNC_EVENT,
 } from '../../lib/notesSync';
 import type { NoteItem, NoteMetaEntry, NotesWorkspaceMeta, TrashedNoteEntry } from '../../lib/notesSync';
-import { updateFile } from '../../lib/drive';
 import NoteEditor from './NoteEditor';
 import { Plus, Trash2, FileText, Loader2, ChevronDown, ChevronRight, Pin, Search, ArrowUpDown, Bookmark, RotateCcw, Archive, ArchiveRestore, CalendarClock, WifiOff } from 'lucide-react';
 import {
@@ -91,6 +95,8 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   const showAndroidPin = isAndroidNativeWidgetAvailable();
   const pendingFlushLockRef = useRef(false);
   const [pendingSyncIds, setPendingSyncIds] = useState<Set<string>>(() => new Set(getPendingNoteIds()));
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
 
   const activeFolderName =
     activeFolderId === personalFolderId
@@ -130,21 +136,23 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   }, [token, activeFolderId]);
 
   const flushPendingWidgetNotes = useCallback(async () => {
-    if (!showAndroidPin || !token || !activeFolderId || pendingFlushLockRef.current) return;
+    const activeToken = tokenRef.current;
+    if (!showAndroidPin || !activeToken || !activeFolderId || pendingFlushLockRef.current) return;
     pendingFlushLockRef.current = true;
     try {
       const pendingList = await getPendingWidgetNotes();
       for (const pn of pendingList) {
         if (pn.folderId && pn.folderId !== activeFolderId) continue;
         const content = pn.content || '';
-        const updated = await updateFile(token, pn.id, content, 'text/markdown');
+        const baseContent = loadCachedNoteContent(pn.id) ?? content;
+        const syncedResult = await syncNote(activeToken, pn.id, content, baseContent);
         await updateWidgetNoteContent({
           noteId: pn.id,
           folderId: activeFolderId,
           folderName: activeFolderName,
           title: pn.title || '',
-          content,
-          modifiedTime: updated?.modifiedTime || pn.modifiedTime,
+          content: syncedResult.mergedContent,
+          modifiedTime: syncedResult.serverModifiedTime || new Date().toISOString(),
           clearPending: true,
         });
       }
@@ -153,7 +161,7 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
     } finally {
       pendingFlushLockRef.current = false;
     }
-  }, [showAndroidPin, token, activeFolderId, activeFolderName]);
+  }, [showAndroidPin, activeFolderId, activeFolderName]);
 
   const loadNotes = async () => {
     if (!token || !activeFolderId) return;
@@ -307,11 +315,13 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   };
 
   useEffect(() => {
+    if (!token || !activeFolderId) return;
     setSidebarView('active');
     setActiveTagFilter('');
     setActiveCategoryFilter('');
     loadNotes();
-  }, [token, activeFolderId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(token), activeFolderId]);
 
   const persistWorkspaceMeta = useCallback(async (nextMeta: NotesWorkspaceMeta) => {
     setWorkspaceMeta(nextMeta);
@@ -423,11 +433,21 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
     e.stopPropagation();
     if (!confirm(`確定要將「${note.name}」移至回收桶嗎？`)) return;
     if (!token || !activeFolderId) return;
+    const draftContent = loadNoteDraft(note.id);
+    const pendingContent = getPendingNoteSync(note.id)?.localContent;
     const cachedRaw = notePreviews[note.id]?.rawContent;
     
     try {
-      const backupContent = cachedRaw !== undefined ? cachedRaw : await getNoteContent(token, note.id).catch(() => '');
+      const backupContent =
+        draftContent !== null
+          ? draftContent
+          : (pendingContent !== undefined
+            ? pendingContent
+            : (cachedRaw !== undefined ? cachedRaw : await getNoteContent(token, note.id).catch(() => '')));
       await deleteNote(token, note.id);
+      removePendingNoteSync(note.id);
+      clearNoteDraft(note.id);
+      setPendingSyncIds(new Set(getPendingNoteIds()));
       setNotes(prev => prev.filter(n => n.id !== note.id));
       if (activeNote?.id === note.id) {
         setActiveNote(null);
@@ -798,7 +818,12 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
               return (
               <div 
                 key={note.id}
-                onClick={() => setActiveNote(note)}
+                onClick={() => {
+                  setActiveNote(note);
+                  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+                    setIsListExpanded(false);
+                  }
+                }}
                 style={{
                   display: 'flex', flexDirection: 'column', gap: '0.3rem', padding: '0.7rem 0.85rem',
                   cursor: 'pointer', borderRadius: 'var(--radius-sm)',

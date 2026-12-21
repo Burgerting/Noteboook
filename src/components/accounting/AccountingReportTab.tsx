@@ -86,7 +86,10 @@ export default function AccountingReportTab({
     for (const ym of targetMonths) {
       for (const f of fixedExpenses) {
         if ((!f.startDate || f.startDate <= ym) && (!f.endDate || ym <= f.endDate)) {
-          const day = String(f.deductionDate || 1).padStart(2, '0');
+          const [yStr, mStr] = ym.split('-');
+          const daysInMonth = new Date(Number(yStr), Number(mStr), 0).getDate();
+          const clampedDay = Math.min(Math.max(1, f.deductionDate || 1), daysInMonth);
+          const day = String(clampedDay).padStart(2, '0');
           dynamicFixed.push({
             id: `fixed-${f.id}-${ym}`,
             date: `${ym}-${day}`,

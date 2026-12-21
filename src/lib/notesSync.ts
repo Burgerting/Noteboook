@@ -167,7 +167,11 @@ export async function getNotesList(token: string, folderId: string): Promise<Not
         !lowerName.endsWith('.pdf') &&
         !lowerName.endsWith('.png') &&
         !lowerName.endsWith('.jpg') &&
-        !lowerName.endsWith('.jpeg')
+        !lowerName.endsWith('.jpeg') &&
+        !lowerName.endsWith('.webp') &&
+        !lowerName.endsWith('.gif') &&
+        !lowerName.endsWith('.heic') &&
+        !lowerName.endsWith('.svg')
       );
     }
   );
