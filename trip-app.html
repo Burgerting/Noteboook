@@ -936,8 +936,11 @@ async function viewList(my){
       b.disabled = true;
       try{
         const t = await api.get(id);
-        const { id: _i, rev: _r, updatedAt: _u, ...rest } = t;
+        const { id: _i, rev: _r, updatedAt: _u, expenses: _exp, budget: _b, checklistState: _cs, ...rest } = t;
         rest.meta = { ...rest.meta, title: `${rest.meta.title}（副本）` };
+        rest.expenses = [];
+        rest.budget = 0;
+        rest.checklistState = {};
         const created = await api.create(rest);
         toast("已複製，可以開始修改了！");
         if (my === routeSeq) go(`#/e/${encodeURIComponent(created.id)}`);
@@ -1135,16 +1138,32 @@ function renderTrip(t, offline, my){
     requestAnimationFrame(() => centerInRow(tabs.children[start], false));
   }
 
-  /* 清單 */
+  /* 清單（以內容為穩定 key，並背景同步至雲端 checklistState） */
+  let checklistSyncTimer = null;
+  const scheduleChecklistCloudSync = () => {
+    clearTimeout(checklistSyncTimer);
+    checklistSyncTimer = setTimeout(async () => {
+      try {
+        const updated = await api.update(t.id, t.rev, t);
+        if (updated && typeof updated.rev === "number") t.rev = updated.rev;
+      } catch (err) {
+        console.warn("Checklist cloud sync skipped:", err);
+      }
+    }, 900);
+  };
+
   const checklist = (elId, k, groups) => {
     const el = $("#" + elId); if (!el) return;
-    const state = store.get(key(k)) || {};
+    const localState = store.get(key(k)) || {};
+    const cloudState = (t.checklistState && typeof t.checklistState === "object") ? t.checklistState : {};
     el.innerHTML = `<div class="progress"><div class="bar"><i></i></div><span class="count"></span></div>` +
       groups.filter(g => (g.items || []).length).map((g, gi) => `
         <div class="group">${g.group ? `<h4>${esc(g.group)}</h4>` : ""}
           <ul class="checklist">${g.items.map((it, ii) => {
-            const id = `${k}-${gi}-${ii}-${(it.t || "").slice(0, 20)}`;
-            return `<li><label class="check"><input type="checkbox" data-id="${esc(id)}" ${state[id] ? "checked" : ""}><span class="box">${CHECK_SVG}</span><span class="label">${esc(it.t)}${it.s ? `<small>${esc(it.s)}</small>` : ""}</span></label></li>`;
+            const stableId = `${k}::${g.group || ""}::${(it.t || "").trim()}`;
+            const legacyId = `${k}-${gi}-${ii}-${(it.t || "").slice(0, 20)}`;
+            const checked = Boolean(cloudState[stableId] ?? localState[stableId] ?? localState[legacyId]);
+            return `<li><label class="check"><input type="checkbox" data-id="${esc(stableId)}" ${checked ? "checked" : ""}><span class="box">${CHECK_SVG}</span><span class="label">${esc(it.t)}${it.s ? `<small>${esc(it.s)}</small>` : ""}</span></label></li>`;
           }).join("")}</ul></div>`).join("");
     const update = () => {
       const all = el.querySelectorAll("input"), done = el.querySelectorAll("input:checked").length;
@@ -1153,7 +1172,13 @@ function renderTrip(t, offline, my){
     };
     el.addEventListener("change", e => {
       if (!e.target.matches("input")) return;
-      state[e.target.dataset.id] = e.target.checked; store.set(key(k), state); update();
+      const cid = e.target.dataset.id;
+      const isChecked = e.target.checked;
+      localState[cid] = isChecked;
+      store.set(key(k), localState);
+      t.checklistState = { ...(t.checklistState || {}), [cid]: isChecked };
+      update();
+      scheduleChecklistCloudSync();
     });
     update();
   };
