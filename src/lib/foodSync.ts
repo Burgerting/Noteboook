@@ -118,9 +118,15 @@ export async function syncFoodLists(
         recordMap.set(local.id, local);
       } else {
         const deletedMap = mergeDeletedMap(existing.deletedPlaces, local.deletedPlaces);
+        if (deletedMap) {
+          for (const p of local.places) {
+            const k = normName(p.name) || p.id;
+            if (k && deletedMap[k]) delete deletedMap[k];
+          }
+        }
         recordMap.set(local.id, {
           ...local,
-          deletedPlaces: deletedMap,
+          deletedPlaces: deletedMap && Object.keys(deletedMap).length > 0 ? deletedMap : undefined,
           places: mergePlacesByName(existing.places, local.places, deletedMap),
         });
       }

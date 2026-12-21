@@ -449,7 +449,7 @@ const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
 const dParts = d => d.split("-").map(Number);
 const dUTC = d => { const [y,m,dd] = dParts(d); return Date.UTC(y, m-1, dd); };
 const weekOf = d => isDate(d) ? WEEK[new Date(dUTC(d)).getUTCDay()] : "";
-const fmtDate = d => isDate(d) ? `${d.replace(/-/g,".")}（${weekOf(d)}）` : (d || "");
+const fmtDate = d => isDate(d) ? `${d.replace(/-/g,".")}（${weekOf(d)}）` : esc(d || "");
 const fmtShort = d => isDate(d) ? d.slice(5).replace("-","/") : "";
 const addDays = (d, n) => new Date(dUTC(d) + n*864e5).toISOString().slice(0,10);
 const dayDiff = (a, b) => Math.round((dUTC(b) - dUTC(a)) / 864e5);
@@ -1108,7 +1108,7 @@ function renderTrip(t, offline, my){
       const items = d.items || [];
       panel.innerHTML = `
         <div class="day-head">${dayIcon(d.icon)}
-          <div><h3>Day ${i+1}｜${esc(d.title || "自由安排")}</h3><p>${d.date ? `${d.date.replace(/-/g,"/")}（${weekOf(d.date)}）` : ""}${d.area ? `・${esc(d.area)}` : ""}</p></div>
+          <div><h3>Day ${i+1}｜${esc(d.title || "自由安排")}</h3><p>${d.date ? `${esc(d.date.replace(/-/g,"/"))}${weekOf(d.date) ? `（${weekOf(d.date)}）` : ""}` : ""}${d.area ? `・${esc(d.area)}` : ""}</p></div>
         </div>
         ${items.length ? `<ol class="timeline">${items.map(it => `
           <li class="tl-item${it.must ? " must" : ""}${it.time ? " has-time" : ""}">
@@ -1143,11 +1143,16 @@ function renderTrip(t, offline, my){
   /* 清單（以內容為穩定 key，並背景同步至雲端 checklistState） */
   let checklistSyncTimer = null;
   let checklistSyncInFlight = false;
+  let checklistSyncPending = false;
   const scheduleChecklistCloudSync = () => {
     clearTimeout(checklistSyncTimer);
     checklistSyncTimer = setTimeout(async () => {
-      if (checklistSyncInFlight) return;
+      if (checklistSyncInFlight) {
+        checklistSyncPending = true;
+        return;
+      }
       checklistSyncInFlight = true;
+      checklistSyncPending = false;
       try {
         const updated = await api.update(t.id, t.rev, t);
         if (updated && typeof updated.rev === "number") {
@@ -1158,6 +1163,10 @@ function renderTrip(t, offline, my){
         console.warn("Checklist cloud sync skipped:", err);
       } finally {
         checklistSyncInFlight = false;
+        if (checklistSyncPending) {
+          checklistSyncPending = false;
+          scheduleChecklistCloudSync();
+        }
       }
     }, 900);
   };
@@ -1604,7 +1613,10 @@ if (EMBEDDED){
       if (!booted){ booted = true; route(); }
       else route();
     } else if (msg.type === "TRIP_REFRESH"){
-      if (booted) route();
+      if (booted && (!dirty || confirm("有未儲存的變更，確定要重新載入雲端資料嗎？"))){
+        dirty = false;
+        route();
+      }
     } else if (msg.type === "TRIP_API_RES" && pendingReqs.has(msg.reqId)){
       const p = pendingReqs.get(msg.reqId);
       pendingReqs.delete(msg.reqId);

@@ -660,43 +660,48 @@ export default function FoodApp() {
 
   const handleBatchImportPendingLists = async () => {
     if (batchPendingLists.length === 0 || isSaving) return;
-    const now = Date.now();
-    const created: FoodList[] = [];
-    let totalDup = 0;
-    let totalIgnored = 0;
+    setIsSaving(true);
+    try {
+      const now = Date.now();
+      const created: FoodList[] = [];
+      let totalDup = 0;
+      let totalIgnored = 0;
 
-    for (let idx = 0; idx < batchPendingLists.length; idx++) {
-      const item = batchPendingLists[idx];
-      const listTitle = item.name || `匯入清單 ${idx + 1}`;
-      const { places, skippedDup, skippedIgnored } = await buildSmartPlacesForList(item.places, listTitle);
-      totalDup += skippedDup;
-      totalIgnored += skippedIgnored;
-      if (places.length > 0) {
-        created.push({
-          id: crypto.randomUUID(),
-          name: listTitle,
-          places,
-          timestamp: now + idx,
-        });
+      for (let idx = 0; idx < batchPendingLists.length; idx++) {
+        const item = batchPendingLists[idx];
+        const listTitle = item.name || `匯入清單 ${idx + 1}`;
+        const { places, skippedDup, skippedIgnored } = await buildSmartPlacesForList(item.places, listTitle);
+        totalDup += skippedDup;
+        totalIgnored += skippedIgnored;
+        if (places.length > 0) {
+          created.push({
+            id: crypto.randomUUID(),
+            name: listTitle,
+            places,
+            timestamp: now + idx,
+          });
+        }
       }
-    }
 
-    if (created.length === 0) {
-      alert(`沒有可匯入的新地點（略過重複 ${totalDup} 筆、排除關鍵字 ${totalIgnored} 筆）。`);
-      return;
-    }
+      if (created.length === 0) {
+        alert(`沒有可匯入的新地點（略過重複 ${totalDup} 筆、排除關鍵字 ${totalIgnored} 筆）。`);
+        return;
+      }
 
-    await saveLists([...created, ...lists]);
-    setSelectedListIds((prev) => {
-      const next = new Set(prev);
-      created.forEach((c) => next.add(c.id));
-      return next;
-    });
-    setActiveListId(created[0].id);
-    closeImportModal();
-    if (totalDup > 0 || totalIgnored > 0) {
-      setAiOrganizeProgress(`已匯入 ${created.length} 份清單（自動過濾重複 ${totalDup} 筆、忽略 ${totalIgnored} 筆）`);
-      window.setTimeout(() => setAiOrganizeProgress(''), 4500);
+      await saveLists([...created, ...listsRef.current]);
+      setSelectedListIds((prev) => {
+        const next = new Set(prev);
+        created.forEach((c) => next.add(c.id));
+        return next;
+      });
+      setActiveListId(created[0].id);
+      closeImportModal();
+      if (totalDup > 0 || totalIgnored > 0) {
+        setAiOrganizeProgress(`已匯入 ${created.length} 份清單（自動過濾重複 ${totalDup} 筆、忽略 ${totalIgnored} 筆）`);
+        window.setTimeout(() => setAiOrganizeProgress(''), 4500);
+      }
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -707,92 +712,97 @@ export default function FoodApp() {
       return;
     }
 
-    if (!importTargetListId) {
-      const multiSections = parseMultiListSections(importText);
-      if (multiSections) {
-        const now = Date.now();
-        const created: FoodList[] = [];
-        for (let idx = 0; idx < multiSections.length; idx++) {
-          const sec = multiSections[idx];
-          const { places } = await buildSmartPlacesForList(sec.places, sec.name);
-          if (places.length > 0) {
-            created.push({
-              id: crypto.randomUUID(),
-              name: sec.name,
-              places,
-              timestamp: now + idx,
-            });
+    setIsSaving(true);
+    try {
+      if (!importTargetListId) {
+        const multiSections = parseMultiListSections(importText);
+        if (multiSections) {
+          const now = Date.now();
+          const created: FoodList[] = [];
+          for (let idx = 0; idx < multiSections.length; idx++) {
+            const sec = multiSections[idx];
+            const { places } = await buildSmartPlacesForList(sec.places, sec.name);
+            if (places.length > 0) {
+              created.push({
+                id: crypto.randomUUID(),
+                name: sec.name,
+                places,
+                timestamp: now + idx,
+              });
+            }
           }
-        }
-        if (created.length === 0) {
-          alert('沒有可匯入的新地點（皆重複或被關鍵字過濾）。');
+          if (created.length === 0) {
+            alert('沒有可匯入的新地點（皆重複或被關鍵字過濾）。');
+            return;
+          }
+          await saveLists([...created, ...listsRef.current]);
+          setSelectedListIds((prev) => {
+            const next = new Set(prev);
+            created.forEach((c) => next.add(c.id));
+            return next;
+          });
+          setActiveListId(created[0].id);
+          closeImportModal();
           return;
         }
-        await saveLists([...created, ...lists]);
-        setSelectedListIds((prev) => {
-          const next = new Set(prev);
-          created.forEach((c) => next.add(c.id));
-          return next;
-        });
-        setActiveListId(created[0].id);
-        closeImportModal();
+      }
+
+      const parsedNames = splitPlaceItems(importText);
+      if (parsedNames.length === 0) {
+        alert('請至少輸入一家餐廳！');
         return;
       }
-    }
 
-    const parsedNames = splitPlaceItems(importText);
-    if (parsedNames.length === 0) {
-      alert('請至少輸入一家餐廳！');
-      return;
-    }
+      if (importTargetListId) {
+        const target = listsRef.current.find((l) => l.id === importTargetListId && !l.isDeleted);
+        if (target) {
+          const { places: addedPlaces, skippedDup, skippedIgnored } = await buildSmartPlacesForList(
+            parsedNames,
+            target.name
+          );
 
-    if (importTargetListId) {
-      const target = lists.find((l) => l.id === importTargetListId && !l.isDeleted);
-      if (target) {
-        const { places: addedPlaces, skippedDup, skippedIgnored } = await buildSmartPlacesForList(
-          parsedNames,
-          target.name
-        );
+          if (addedPlaces.length === 0) {
+            alert(`沒有新增任何地點（重複 ${skippedDup} 筆、關鍵字忽略 ${skippedIgnored} 筆）！`);
+            return;
+          }
 
-        if (addedPlaces.length === 0) {
-          alert(`沒有新增任何地點（重複 ${skippedDup} 筆、關鍵字忽略 ${skippedIgnored} 筆）！`);
+          const updatedLists = listsRef.current.map((l) =>
+            l.id === target.id
+              ? { ...l, places: [...l.places, ...addedPlaces], timestamp: Date.now() }
+              : l
+          );
+          await saveLists(updatedLists);
+          setSelectedListIds((prev) => new Set(prev).add(target.id));
+          setActiveListId(target.id);
+          closeImportModal();
           return;
         }
+      }
 
-        const updatedLists = lists.map((l) =>
-          l.id === target.id
-            ? { ...l, places: [...l.places, ...addedPlaces], timestamp: Date.now() }
-            : l
-        );
-        await saveLists(updatedLists);
-        setSelectedListIds((prev) => new Set(prev).add(target.id));
-        setActiveListId(target.id);
-        closeImportModal();
+      const listTitle = importName || '新餐廳清單';
+      const { places, skippedDup, skippedIgnored } = await buildSmartPlacesForList(parsedNames, listTitle);
+      if (places.length === 0) {
+        alert(`沒有可匯入的新地點（重複 ${skippedDup} 筆、關鍵字忽略 ${skippedIgnored} 筆）。`);
         return;
       }
-    }
 
-    const listTitle = importName || '新餐廳清單';
-    const { places, skippedDup, skippedIgnored } = await buildSmartPlacesForList(parsedNames, listTitle);
-    if (places.length === 0) {
-      alert(`沒有可匯入的新地點（重複 ${skippedDup} 筆、關鍵字忽略 ${skippedIgnored} 筆）。`);
-      return;
-    }
+      const newList: FoodList = {
+        id: crypto.randomUUID(),
+        name: listTitle,
+        places,
+        timestamp: Date.now(),
+      };
 
-    const newList: FoodList = {
-      id: crypto.randomUUID(),
-      name: listTitle,
-      places,
-      timestamp: Date.now(),
-    };
-
-    await saveLists([newList, ...lists]);
-    setSelectedListIds((prev) => new Set(prev).add(newList.id));
-    setActiveListId(newList.id);
-    closeImportModal();
-    if (skippedDup > 0 || skippedIgnored > 0) {
-      setAiOrganizeProgress(`已新增 ${places.length} 筆（過濾重複 ${skippedDup} 筆、忽略 ${skippedIgnored} 筆）`);
-      window.setTimeout(() => setAiOrganizeProgress(''), 4500);
+      await saveLists([newList, ...listsRef.current]);
+      setSelectedListIds((prev) => new Set(prev).add(newList.id));
+      setActiveListId(newList.id);
+      closeImportModal();
+      if (skippedDup > 0 || skippedIgnored > 0) {
+        setAiOrganizeProgress(`已新增 ${places.length} 筆（過濾重複 ${skippedDup} 筆、忽略 ${skippedIgnored} 筆）`);
+        window.setTimeout(() => setAiOrganizeProgress(''), 4500);
+      }
+    } finally {
+      setIsSaving(false);
     }
   };
 

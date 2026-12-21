@@ -72,6 +72,10 @@ export default function EditRecordModal({
     try {
       const compressed = await compressImageToJpegBlob(file).catch(() => undefined);
       const uploaded = await uploadReceiptImage(token, folderId, file, compressed);
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        setPreviewUrl(null);
+      }
       setReceiptFileId(uploaded.fileId);
       setReceiptFileName(uploaded.fileName);
     } catch (err) {

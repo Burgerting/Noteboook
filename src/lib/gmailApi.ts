@@ -13,13 +13,14 @@ export interface ParsedBill {
 
 const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
-async function fetchWithAuth(url: string, token: string) {
+async function fetchWithAuth(url: string, authCtx: { token: string }) {
   let res = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}` }
+    headers: { Authorization: `Bearer ${authCtx.token}` }
   });
   if (res.status === 401) {
     const freshToken = await refreshAuthToken();
     if (freshToken) {
+      authCtx.token = freshToken;
       res = await fetch(url, {
         headers: { Authorization: `Bearer ${freshToken}` }
       });
@@ -146,7 +147,9 @@ export async function fetchRecentCreditCardEmails(token: string, nationalId: str
     query += ' newer_than:45d';
   }
   
-  const data = await fetchWithAuth(`${GMAIL_API}/messages?q=${encodeURIComponent(query)}&maxResults=15`, token);
+  const authCtx = { token };
+  const data = await fetchWithAuth(`${GMAIL_API}/messages?q=${encodeURIComponent(query)}&maxResults=15`, authCtx);
+  token = authCtx.token;
   
   if (!data.messages) return [];
 
@@ -154,7 +157,8 @@ export async function fetchRecentCreditCardEmails(token: string, nationalId: str
 
   for (const msg of data.messages) {
     try {
-      const details = await fetchWithAuth(`${GMAIL_API}/messages/${msg.id}`, token);
+      const details = await fetchWithAuth(`${GMAIL_API}/messages/${msg.id}`, authCtx);
+      token = authCtx.token;
       
       const subjectHeader = details.payload.headers.find((h: any) => h.name.toLowerCase() === 'subject');
       const dateHeader = details.payload.headers.find((h: any) => h.name.toLowerCase() === 'date');
@@ -248,7 +252,8 @@ export async function fetchRecentCreditCardEmails(token: string, nationalId: str
 
       if (attachmentId) {
         try {
-          const attachData = await fetchWithAuth(`${GMAIL_API}/messages/${msg.id}/attachments/${attachmentId}`, token);
+          const attachData = await fetchWithAuth(`${GMAIL_API}/messages/${msg.id}/attachments/${attachmentId}`, authCtx);
+          token = authCtx.token;
           if (attachData.data) {
             const base64Data = attachData.data.replace(/-/g, '+').replace(/_/g, '/');
             const binaryString = atob(base64Data);

@@ -103,6 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
   const [sessionExpired, setSessionExpired] = useState(false);
+  const authGenerationRef = useRef(0);
   const [webServerAuthEnabled, setWebServerAuthEnabled] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -132,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })
           .then(res => res.json())
           .then(data => {
+            if (tokenRef.current !== newToken) return;
             if (data && data.name && data.email) {
               const user = { name: normalizeDisplayName(data.name), email: data.email };
               setUserInfoState(user);
@@ -234,8 +236,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     let cancelled = false;
+    const probeGen = authGenerationRef.current;
     checkWebServerAuthStatus().then(async (status) => {
-      if (cancelled || !status.enabled) return;
+      if (cancelled || authGenerationRef.current !== probeGen || !status.enabled) return;
       setWebServerAuthEnabled(true);
 
       const hash = typeof window !== 'undefined' ? window.location.hash : '';
@@ -249,9 +252,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
 
-      if (cameFromCallback || (!tokenRef.current && status.hasSession)) {
+      if (cameFromCallback || (!tokenRef.current && status.hasSession && authGenerationRef.current === probeGen)) {
         const refreshed = await refreshWebServerToken();
-        if (!cancelled && refreshed && refreshed.accessToken) {
+        if (!cancelled && authGenerationRef.current === probeGen && refreshed && refreshed.accessToken) {
           setToken(refreshed.accessToken, refreshed.expiresIn || 3600);
         } else if (!cancelled && cameFromCallback) {
           setAuthError('授權回呼成功但換取登入憑證失敗，請再試一次或改用備援登入。');
@@ -502,15 +505,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => {
+    authGenerationRef.current += 1;
     googleLogout();
     clearNativeTokens();
-    if (!isAndroidNativeApp() && isWebServerAuthEnabled()) {
+    if (!isAndroidNativeApp()) {
       logoutWebServerAuth();
     }
     syncedCloudSettingsForRef.current = null;
     setToken(null);
     setPersonalFolderId(null);
     setActiveFolderId(null);
+    setSharedFoldersState([]);
     clearDriveFolderCache();
     localStorage.removeItem('google_token');
     localStorage.removeItem('google_token_expires_at');
@@ -520,6 +525,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('encrypted_national_id');
     localStorage.removeItem('google_login_hint');
     localStorage.removeItem('shared_folders');
+    localStorage.removeItem('junhouse_notes_pending_sync_v1');
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('junhouse_note_draft_')) localStorage.removeItem(k);
+    }
     clearAllOfflineDataCaches();
   };
 

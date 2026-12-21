@@ -92,6 +92,9 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
   const [notePreviews, setNotePreviews] = useState<Record<string, NotePreviewMeta>>({});
   const [undoDeletedNote, setUndoDeletedNote] = useState<{ title: string; content: string; meta?: NoteMetaEntry; trashId?: string } | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+  }, []);
   const showAndroidPin = isAndroidNativeWidgetAvailable();
   const pendingFlushLockRef = useRef(false);
   const [pendingSyncIds, setPendingSyncIds] = useState<Set<string>>(() => new Set(getPendingNoteIds()));

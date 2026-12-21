@@ -5,7 +5,11 @@ export default async (req: Request, context: Context) => {
   const cfg = getOAuthEnvConfig();
   const sealed = cfg ? context.cookies.get(REFRESH_COOKIE_NAME) : undefined;
   const session = cfg && sealed ? decryptSessionPayload(sealed, cfg.encKey) : null;
-  const hasSession = Boolean(session && (!session.email || cfg!.allowedEmails.includes(session.email)));
+  const hasSession = Boolean(
+    session &&
+      cfg!.allowedEmails.length > 0 &&
+      (!session.email || cfg!.allowedEmails.includes(session.email))
+  );
   return Response.json(
     {
       enabled: Boolean(cfg),

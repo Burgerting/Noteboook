@@ -276,19 +276,17 @@ export async function verifyGoogleBearerAuth(
   }
 
   const allowListRaw = getEnvVar("ALLOWED_EMAILS") || getEnvVar("ALLOWED_RECEIPT_EMAILS");
-  if (allowListRaw) {
-    const allowedEmails = new Set(
-      allowListRaw
-        .split(",")
-        .map((e) => e.trim().toLowerCase())
-        .filter(Boolean)
-    );
-    if (!verifiedEmail || !emailVerified || !allowedEmails.has(verifiedEmail)) {
-      return {
-        ok: false,
-        response: Response.json({ ok: false, error: forbiddenMessage }, { status: 403, headers: corsHeaders }),
-      };
-    }
+  const allowedEmails = new Set(
+    allowListRaw
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (allowedEmails.size === 0 || !verifiedEmail || !emailVerified || !allowedEmails.has(verifiedEmail)) {
+    return {
+      ok: false,
+      response: Response.json({ ok: false, error: forbiddenMessage }, { status: 403, headers: corsHeaders }),
+    };
   }
 
   return { ok: true, email: verifiedEmail };
