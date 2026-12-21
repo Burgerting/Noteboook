@@ -766,11 +766,21 @@ export default function FoodApp() {
             return;
           }
 
-          const updatedLists = listsRef.current.map((l) =>
-            l.id === target.id
-              ? { ...l, places: [...l.places, ...addedPlaces], timestamp: Date.now() }
-              : l
-          );
+          const updatedLists = listsRef.current.map((l) => {
+            if (l.id !== target.id) return l;
+            const nextDeleted = l.deletedPlaces ? { ...l.deletedPlaces } : undefined;
+            if (nextDeleted) {
+              for (const p of addedPlaces) {
+                delete nextDeleted[normalizePlaceNameForDedup(p.name)];
+              }
+            }
+            return {
+              ...l,
+              deletedPlaces: nextDeleted && Object.keys(nextDeleted).length > 0 ? nextDeleted : undefined,
+              places: [...l.places, ...addedPlaces],
+              timestamp: Date.now(),
+            };
+          });
           await saveLists(updatedLists);
           setSelectedListIds((prev) => new Set(prev).add(target.id));
           setActiveListId(target.id);

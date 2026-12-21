@@ -1,5 +1,6 @@
 import { readFileContent, createFile, updateFile, resolveFileInSubpathOrRoot, DRIVE_PATHS } from './drive';
 import { isOfflineCacheEnabled } from './offlineCache';
+import { normalizePlaceNameForDedup } from './foodAi';
 
 export type PlaceDomain = 'food' | 'kids_spots' | 'hotel' | 'shopping_other';
 
@@ -79,7 +80,7 @@ export async function syncFoodLists(
   
   let hasLocalChanges = false;
 
-  const normName = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+  const normName = (s: string) => normalizePlaceNameForDedup(s);
 
   const mergeDeletedMap = (a?: Record<string, number>, b?: Record<string, number>): Record<string, number> | undefined => {
     if (!a && !b) return undefined;
@@ -118,15 +119,9 @@ export async function syncFoodLists(
         recordMap.set(local.id, local);
       } else {
         const deletedMap = mergeDeletedMap(existing.deletedPlaces, local.deletedPlaces);
-        if (deletedMap) {
-          for (const p of local.places) {
-            const k = normName(p.name) || p.id;
-            if (k && deletedMap[k]) delete deletedMap[k];
-          }
-        }
         recordMap.set(local.id, {
           ...local,
-          deletedPlaces: deletedMap && Object.keys(deletedMap).length > 0 ? deletedMap : undefined,
+          deletedPlaces: deletedMap,
           places: mergePlacesByName(existing.places, local.places, deletedMap),
         });
       }
