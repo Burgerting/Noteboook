@@ -14,15 +14,17 @@ export interface ExportSummary {
 
 function escapeCsvCell(val: unknown): string {
   const s = val === null || val === undefined ? '' : String(val);
-  if (/[",\r\n]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`;
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return s;
+  return safe;
 }
 
 function escapeXml(val: unknown): string {
   const s = val === null || val === undefined ? '' : String(val);
   return s
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -245,10 +247,12 @@ export function printRecordsReportPdf(records: AccountingRecord[], summary: Expo
   doc.write(html);
   doc.close();
   iframe.contentWindow.focus();
+  const cleanupIframe = () => {
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+  };
+  iframe.contentWindow.onafterprint = cleanupIframe;
   window.setTimeout(() => {
     iframe.contentWindow?.print();
-    window.setTimeout(() => {
-      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-    }, 1500);
-  }, 250);
+    window.setTimeout(cleanupIframe, 60000);
+  }, 300);
 }

@@ -12,8 +12,13 @@ const OFFLINE_CACHE_PREFIXES = [
   'junhouse_notes_meta_',
   'junhouse_notes_list_',
   'junhouse_note_content_',
+  'junhouse_pinned_notes_',
   'pb_trips_cache:',
+  'tp:',
+  'credit_cards_',
   'junhouse_food_lists_',
+  'junhouse_food_history_',
+  'junhouse_food_dirty_',
 ];
 
 export function isOfflineCacheEnabled(): boolean {

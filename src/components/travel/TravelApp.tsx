@@ -40,7 +40,7 @@ export default function TravelApp() {
     win.postMessage(msg, window.location.origin);
   }, []);
 
-  const fetchFromDrive = useCallback(async (notifyIframe: boolean) => {
+  const fetchFromDrive = useCallback(async (notifyIframe: boolean, hasRetried = false) => {
     const activeToken = tokenRef.current;
     if (!activeToken || !folderId) return;
     setIsSyncing(true);
@@ -58,10 +58,12 @@ export default function TravelApp() {
       }
     } catch (err: any) {
       if (err?.message === 'UNAUTHORIZED') {
-        const refreshed = await refreshTokenSilently();
-        if (refreshed) {
-          tokenRef.current = refreshed;
-          return fetchFromDrive(notifyIframe);
+        if (!hasRetried) {
+          const refreshed = await refreshTokenSilently();
+          if (refreshed) {
+            tokenRef.current = refreshed;
+            return fetchFromDrive(notifyIframe, true);
+          }
         }
         setStatusMsg('登入已逾時，請點上方橫幅續期（已保留畫面內容）');
         setIsLoaded(true);
@@ -119,7 +121,8 @@ export default function TravelApp() {
           postToIframe({ type: 'TRIP_API_RES', reqId, ok, data, status, error });
         };
 
-        if (!token || !folderId) {
+        const activeToken = tokenRef.current;
+        if (!activeToken || !folderId) {
           reply(false, null, 401, 'unauthorized');
           return;
         }
@@ -165,7 +168,7 @@ export default function TravelApp() {
             };
             const nextList = [...currentList, created];
             setIsSyncing(true);
-            await savePictureTrips(token, folderId, nextList);
+            await savePictureTrips(activeToken, folderId, nextList);
             setTripsSynced(nextList);
             setIsOffline(false);
             setStatusMsg('');
@@ -198,7 +201,7 @@ export default function TravelApp() {
             };
             const nextList = currentList.map((t, i) => (i === idx ? updated : t));
             setIsSyncing(true);
-            await savePictureTrips(token, folderId, nextList);
+            await savePictureTrips(activeToken, folderId, nextList);
             setTripsSynced(nextList);
             setIsOffline(false);
             setStatusMsg('');
@@ -214,7 +217,7 @@ export default function TravelApp() {
             }
             const nextList = currentList.filter((t) => t.id !== id);
             setIsSyncing(true);
-            await savePictureTrips(token, folderId, nextList);
+            await savePictureTrips(activeToken, folderId, nextList);
             setTripsSynced(nextList);
             setIsOffline(false);
             setStatusMsg('');
@@ -335,7 +338,7 @@ export default function TravelApp() {
   };
 
   const handleSetBudget = async () => {
-    if (!activeTrip || !token || !folderId) return;
+    if (!activeTrip || !tokenRef.current || !folderId) return;
     const raw = prompt('設定這趟旅程的總預算（輸入 0 可清除）：', String(activeTrip.budget ?? 0));
     if (raw === null) return;
     const num = Number(raw);

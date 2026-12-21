@@ -1,9 +1,13 @@
 import type { Config, Context } from "@netlify/functions";
 import {
   GOOGLE_OAUTH_SCOPES,
+  REFRESH_COOKIE_NAME,
+  STATE_COOKIE_NAME,
   createSignedState,
+  decryptSessionPayload,
   getOAuthEnvConfig,
   getOrigin,
+  setCookieOptions,
 } from "./_authCrypto.mts";
 
 export default async (req: Request, context: Context) => {
@@ -13,10 +17,16 @@ export default async (req: Request, context: Context) => {
   }
 
   const reqUrl = new URL(req.url);
-  const hint = (reqUrl.searchParams.get("hint") || "").trim();
+  const hint = (reqUrl.searchParams.get("hint") || "").trim().slice(0, 120);
   const mode = (reqUrl.searchParams.get("mode") || "").trim();
   const forceConsent = reqUrl.searchParams.get("force_consent") === "1";
-  const state = createSignedState(cfg.cookieKey);
+  const retryConsent = reqUrl.searchParams.get("retry_consent") === "1";
+
+  const existingSealed = context.cookies.get(REFRESH_COOKIE_NAME);
+  const hasValidExistingSession = Boolean(existingSealed && decryptSessionPayload(existingSealed, cfg.encKey));
+  const shouldConsent = forceConsent || !hasValidExistingSession;
+
+  const state = createSignedState(cfg.hmacKey);
   const origin = getOrigin(req, context);
   const redirectUri = `${origin}/api/auth/callback`;
 
@@ -26,12 +36,19 @@ export default async (req: Request, context: Context) => {
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("scope", GOOGLE_OAUTH_SCOPES);
   authUrl.searchParams.set("access_type", "offline");
-  authUrl.searchParams.set("prompt", forceConsent ? "consent" : "select_account");
+  authUrl.searchParams.set("prompt", shouldConsent ? "select_account consent" : "select_account");
   authUrl.searchParams.set("include_granted_scopes", "true");
   authUrl.searchParams.set("state", state);
   if (hint) {
     authUrl.searchParams.set("login_hint", hint);
   }
+
+  const stateCookieValue = retryConsent ? `${state}|retry` : state;
+  context.cookies.set({
+    name: STATE_COOKIE_NAME,
+    value: stateCookieValue,
+    ...setCookieOptions(req, 600),
+  });
 
   if (mode === "json") {
     return Response.json(

@@ -18,6 +18,7 @@ export interface FoodList {
   id: string;
   name: string;
   places: FoodPlace[];
+  deletedPlaces?: Record<string, number>;
   timestamp: number;
   isDeleted?: boolean;
 }
@@ -78,12 +79,27 @@ export async function syncFoodLists(
   
   let hasLocalChanges = false;
 
-  const mergePlacesByName = (base: FoodPlace[], incoming: FoodPlace[]): FoodPlace[] => {
+  const normName = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+  const mergeDeletedMap = (a?: Record<string, number>, b?: Record<string, number>): Record<string, number> | undefined => {
+    if (!a && !b) return undefined;
+    const out: Record<string, number> = { ...(a || {}) };
+    for (const [k, ts] of Object.entries(b || {})) {
+      if (!out[k] || ts > out[k]) out[k] = ts;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+
+  const mergePlacesByName = (base: FoodPlace[], incoming: FoodPlace[], deletedMap?: Record<string, number>): FoodPlace[] => {
     const map = new Map<string, FoodPlace>();
-    const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
-    for (const p of base) map.set(norm(p.name) || p.id, p);
+    for (const p of base) {
+      const k = normName(p.name) || p.id;
+      if (deletedMap && deletedMap[k]) continue;
+      map.set(k, p);
+    }
     for (const p of incoming) {
-      const k = norm(p.name) || p.id;
+      const k = normName(p.name) || p.id;
+      if (deletedMap && deletedMap[k]) continue;
       const prev = map.get(k);
       if (!prev || (p.aiClassified && !prev.aiClassified)) {
         map.set(k, { ...prev, ...p });
@@ -101,20 +117,19 @@ export async function syncFoodLists(
       if (local.isDeleted || existing.isDeleted) {
         recordMap.set(local.id, local);
       } else {
-        // Newer local wins, while preserving places added concurrently on other devices unless deleted locally
+        const deletedMap = mergeDeletedMap(existing.deletedPlaces, local.deletedPlaces);
         recordMap.set(local.id, {
           ...local,
-          places: local.places.length >= existing.places.length
-            ? mergePlacesByName(existing.places, local.places)
-            : local.places,
+          deletedPlaces: deletedMap,
+          places: mergePlacesByName(existing.places, local.places, deletedMap),
         });
       }
       hasLocalChanges = true;
-    } else if (!local.isDeleted && !existing.isDeleted && local.places.length > existing.places.length) {
-      // Even if remote has slightly newer timestamp, keep newly added local places
-      const mergedPlaces = mergePlacesByName(existing.places, local.places);
-      if (mergedPlaces.length > existing.places.length) {
-        recordMap.set(local.id, { ...existing, places: mergedPlaces, timestamp: Math.max(existing.timestamp, local.timestamp) });
+    } else if (!local.isDeleted && !existing.isDeleted && local.deletedPlaces && Object.keys(local.deletedPlaces).length > 0) {
+      const deletedMap = mergeDeletedMap(existing.deletedPlaces, local.deletedPlaces);
+      const filteredPlaces = mergePlacesByName(existing.places, [], deletedMap);
+      if (filteredPlaces.length < existing.places.length) {
+        recordMap.set(local.id, { ...existing, deletedPlaces: deletedMap, places: filteredPlaces, timestamp: Math.max(existing.timestamp, local.timestamp) });
         hasLocalChanges = true;
       }
     }

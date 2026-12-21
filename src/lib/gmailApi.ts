@@ -1,4 +1,5 @@
 import * as pdfjsLib from 'pdfjs-dist';
+import { refreshAuthToken } from './drive';
 
 // Set up the pdf.js worker. Using CDN to avoid complex vite config for web workers.
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
@@ -13,9 +14,17 @@ export interface ParsedBill {
 const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
 async function fetchWithAuth(url: string, token: string) {
-  const res = await fetch(url, {
+  let res = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` }
   });
+  if (res.status === 401) {
+    const freshToken = await refreshAuthToken();
+    if (freshToken) {
+      res = await fetch(url, {
+        headers: { Authorization: `Bearer ${freshToken}` }
+      });
+    }
+  }
   if (!res.ok) throw new Error(`Gmail API Error: ${res.statusText}`);
   return res.json();
 }
@@ -278,18 +287,21 @@ export async function fetchRecentCreditCardEmails(token: string, nationalId: str
             if (!pdfDocument) throw lastError;
 
             // Extract text from the first page (usually enough for total amount)
-            const page = await pdfDocument.getPage(1);
-            const textContent = await page.getTextContent();
-            
-            const fullText = textContent.items.map((item: any) => item.str).join('');
-            const spacedText = textContent.items.map((item: any) => item.str.trim()).filter(Boolean).join(' ');
-            console.log(`[Gmail Debug] (${bank}) PDF 解析文字內容:`, fullText.replace(/\s+/g, ''));
+            let fullText = '';
+            let spacedText = '';
+            try {
+              const page = await pdfDocument.getPage(1);
+              const textContent = await page.getTextContent();
+              fullText = textContent.items.map((item: any) => item.str).join('');
+              spacedText = textContent.items.map((item: any) => item.str.trim()).filter(Boolean).join(' ');
+            } finally {
+              await (pdfDocument as unknown as { destroy?: () => Promise<void> }).destroy?.().catch(() => undefined);
+            }
 
             let pdfAmount = parseAmountFromText(fullText) || parseAmountFromText(spacedText);
 
             // Fallback for PDF with missing CJK fonts (like CTBC sometimes)
             if (pdfAmount === null) {
-              console.log(`[Gmail Debug] (${bank}) PDF 解析帶空白內容 (Fallback):`, spacedText);
               const fallbackRegexes = [
                 /(?:11\d|20\d{2})[\/\-]\d{2}[\/\-]\d{2}\s+(-?[\d,]+(?:\.\d+)?)/
               ];
@@ -306,11 +318,9 @@ export async function fetchRecentCreditCardEmails(token: string, nationalId: str
             }
 
             if (pdfAmount !== null && pdfAmount > 0) {
-              console.log(`[Gmail Debug] (${bank}) PDF 成功解析金額: ${pdfAmount}`);
               results.push({ bank, yearMonth, amount: pdfAmount, needsManualAmount: false });
             } else {
               // Could open PDF but couldn't parse amount reliably
-              console.log(`[Gmail Debug] (${bank}) PDF 無法自動識別金額，需手動填寫`);
               results.push({ bank, yearMonth, amount: null, needsManualAmount: true });
             }
             continue;

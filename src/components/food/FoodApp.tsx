@@ -280,8 +280,16 @@ export default function FoodApp() {
       return;
     }
 
-    syncFoodLists(activeToken, folderId, [])
+    let initialLocal: FoodList[] = [];
+    try {
+      if (localStorage.getItem(`junhouse_food_dirty_${folderId}`) === '1' && cached.length > 0) {
+        initialLocal = cached;
+      }
+    } catch { /* ignore */ }
+
+    syncFoodLists(activeToken, folderId, initialLocal)
       .then((fetched) => {
+        try { localStorage.removeItem(`junhouse_food_dirty_${folderId}`); } catch { /* ignore */ }
         setIsOfflineCache(false);
         setLists(fetched);
         if (fetched.length > 0) {
@@ -438,11 +446,13 @@ export default function FoodApp() {
       setIsSaving(true);
       try {
         const synced = await syncFoodLists(activeToken, folderId, newLists);
+        try { localStorage.removeItem(`junhouse_food_dirty_${folderId}`); } catch { /* ignore */ }
         listsRef.current = synced;
         setLists(synced);
         setIsOfflineCache(false);
       } catch (err) {
         console.warn('saveLists cloud sync failed, kept local cache:', err);
+        try { localStorage.setItem(`junhouse_food_dirty_${folderId}`, '1'); } catch { /* ignore */ }
         setIsOfflineCache(true);
       } finally {
         setIsSaving(false);
@@ -451,7 +461,7 @@ export default function FoodApp() {
   };
 
   const handleReloadFromCloud = async () => {
-    if (!token || !folderId || isReloadingCloud || isSaving) return;
+    if (!token || !folderId || isReloadingCloud || isSaving || isAiOrganizing) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       alert('目前處於離線狀態，無法重載雲端清單。');
       return;
@@ -856,9 +866,9 @@ export default function FoodApp() {
   };
 
   const handleDeleteList = async (id: string) => {
-    if (isSaving) return;
+    if (isSaving || isAiOrganizing) return;
     if (!confirm('確定要刪除這個清單嗎？')) return;
-    const newLists = lists.map((l) =>
+    const newLists = listsRef.current.map((l) =>
       l.id === id ? { ...l, isDeleted: true, timestamp: Date.now() } : l
     );
     setSelectedListIds((prev) => {
@@ -881,7 +891,6 @@ export default function FoodApp() {
         ? {
             ...l,
             name: nextName,
-            places: l.places.map((p) => ({ ...p, aiClassified: false })),
             timestamp: Date.now(),
           }
         : l
@@ -899,22 +908,37 @@ export default function FoodApp() {
       alert('這家餐廳已經在清單裡囉！');
       return;
     }
-    const updated = listsRef.current.map((l) =>
-      l.id === currentActiveList.id
-        ? { ...l, places: [...l.places, { id: crypto.randomUUID(), name }], timestamp: Date.now() }
-        : l
-    );
+    const updated = listsRef.current.map((l) => {
+      if (l.id !== currentActiveList.id) return l;
+      const nextDeleted = l.deletedPlaces ? { ...l.deletedPlaces } : undefined;
+      if (nextDeleted && normNew) delete nextDeleted[normNew];
+      return {
+        ...l,
+        places: [...l.places, { id: crypto.randomUUID(), name }],
+        deletedPlaces: nextDeleted && Object.keys(nextDeleted).length > 0 ? nextDeleted : undefined,
+        timestamp: Date.now(),
+      };
+    });
     setNewPlaceName('');
     await saveLists(updated);
   };
 
   const handleRemoveSinglePlace = async (placeId: string) => {
-    if (!currentActiveList || isSaving) return;
-    const updated = lists.map((l) =>
-      l.id === currentActiveList.id
-        ? { ...l, places: l.places.filter((p) => p.id !== placeId), timestamp: Date.now() }
-        : l
-    );
+    if (!currentActiveList || isSaving || isAiOrganizing) return;
+    const nowTs = Date.now();
+    const updated = listsRef.current.map((l) => {
+      if (l.id !== currentActiveList.id) return l;
+      const removed = l.places.find((p) => p.id === placeId);
+      const normRemoved = removed ? normalizePlaceNameForDedup(removed.name) : '';
+      const nextDeleted = { ...(l.deletedPlaces || {}) };
+      if (normRemoved) nextDeleted[normRemoved] = nowTs;
+      return {
+        ...l,
+        places: l.places.filter((p) => p.id !== placeId),
+        deletedPlaces: Object.keys(nextDeleted).length > 0 ? nextDeleted : undefined,
+        timestamp: nowTs,
+      };
+    });
     await saveLists(updated);
   };
 

@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import type { ReactNode } from 'react';
 import { googleLogout } from '@react-oauth/google';
 import { setDriveTokenRefresher, clearDriveFolderCache } from '../lib/drive';
+import { clearAllOfflineDataCaches } from '../lib/offlineCache';
 import {
   clearNativeTokens,
   clearStoredOAuthState,
@@ -516,6 +517,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('google_user_info');
     localStorage.removeItem('personal_folder_id');
     localStorage.removeItem('active_folder_id');
+    localStorage.removeItem('encrypted_national_id');
+    localStorage.removeItem('google_login_hint');
+    localStorage.removeItem('shared_folders');
+    clearAllOfflineDataCaches();
   };
 
   return (

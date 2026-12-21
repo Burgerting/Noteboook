@@ -103,14 +103,21 @@ export default function EditRecordModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsedAmt = parseInt(amount, 10);
-    if (!Number.isFinite(parsedAmt) || parsedAmt < 0) {
+    if (isUploadingReceipt) return;
+    const rawAmt = Number(amount);
+    const parsedAmt = Number.isFinite(rawAmt) ? Math.round(rawAmt) : NaN;
+    if (!Number.isFinite(parsedAmt) || (record.type !== 'income' && parsedAmt < 0)) {
       alert('請輸入有效金額');
       return;
     }
     let cleanedNote = note;
     if (parsedAmt > 0) {
-      cleanedNote = cleanedNote.replace(/^【(?:待AI辨識發票|發票待補金額|AI無法辨識，請手填)】[^\n]*\n?/g, '').trim();
+      const stripped = cleanedNote.replace(/^【(?:待AI辨識發票|發票待補金額|AI無法辨識，請手填)】\s*/g, '').trim();
+      if (receiptFileName && stripped === receiptFileName) {
+        cleanedNote = '';
+      } else {
+        cleanedNote = stripped;
+      }
     }
     const parsedDetails = detailsText
       .split('\n')
@@ -281,8 +288,8 @@ export default function EditRecordModal({
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>
             <button type="button" className="btn btn-ghost" onClick={onClose}>取消</button>
-            <button type="submit" className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Save size={16} /> 儲存修改
+            <button type="submit" className="btn btn-primary" disabled={isUploadingReceipt} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Save size={16} /> {isUploadingReceipt ? '照片上傳中...' : '儲存修改'}
             </button>
           </div>
         </form>

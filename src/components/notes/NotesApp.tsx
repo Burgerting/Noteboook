@@ -143,18 +143,22 @@ export default function NotesApp({ initialNoteId, onInitialNoteConsumed }: Notes
       const pendingList = await getPendingWidgetNotes();
       for (const pn of pendingList) {
         if (pn.folderId && pn.folderId !== activeFolderId) continue;
-        const content = pn.content || '';
-        const baseContent = loadCachedNoteContent(pn.id) ?? content;
-        const syncedResult = await syncNote(activeToken, pn.id, content, baseContent);
-        await updateWidgetNoteContent({
-          noteId: pn.id,
-          folderId: activeFolderId,
-          folderName: activeFolderName,
-          title: pn.title || '',
-          content: syncedResult.mergedContent,
-          modifiedTime: syncedResult.serverModifiedTime || new Date().toISOString(),
-          clearPending: true,
-        });
+        try {
+          const content = pn.content || '';
+          const baseContent = loadCachedNoteContent(pn.id) ?? '';
+          const syncedResult = await syncNote(activeToken, pn.id, baseContent, content);
+          await updateWidgetNoteContent({
+            noteId: pn.id,
+            folderId: activeFolderId,
+            folderName: activeFolderName,
+            title: pn.title || '',
+            content: syncedResult.mergedContent,
+            modifiedTime: syncedResult.serverModifiedTime || new Date().toISOString(),
+            clearPending: true,
+          });
+        } catch (itemErr) {
+          console.warn(`flushPendingWidgetNotes failed for ${pn.id}:`, itemErr);
+        }
       }
     } catch (err) {
       console.warn('flushPendingWidgetNotes failed:', err);

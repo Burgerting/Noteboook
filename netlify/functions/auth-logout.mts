@@ -1,8 +1,11 @@
 import type { Config, Context } from "@netlify/functions";
-import { REFRESH_COOKIE_NAME } from "./_authCrypto.mts";
+import { deleteCookieOptions, verifySameOriginPost } from "./_authCrypto.mts";
 
-export default async (_req: Request, context: Context) => {
-  context.cookies.delete({ name: REFRESH_COOKIE_NAME, path: "/" });
+export default async (req: Request, context: Context) => {
+  if (!verifySameOriginPost(req, context)) {
+    return Response.json({ ok: false, error: "forbidden_origin" }, { status: 403 });
+  }
+  context.cookies.delete(deleteCookieOptions(req));
   return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 };
 

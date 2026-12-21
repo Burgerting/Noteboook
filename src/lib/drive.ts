@@ -263,7 +263,7 @@ export async function readFileContent(token: string, fileId: string): Promise<st
     return file ? file.content : '';
   }
 
-  const url = `${DRIVE_API_URL}/${fileId}?alt=media`;
+  const url = `${DRIVE_API_URL}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
   const response = await fetchWithAuth(url, token);
   return await response.text();
 }
@@ -357,7 +357,7 @@ export async function createFile(
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
   form.append('file', new Blob([content], { type: mimeType }));
 
-  const url = `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,mimeType,modifiedTime,md5Checksum`;
+  const url = `${DRIVE_UPLOAD_URL}?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,modifiedTime,md5Checksum`;
   
   const response = await fetchWithAuth(url, token, {
     method: 'POST',
@@ -393,7 +393,7 @@ export async function updateFile(
     }
   }
 
-  const url = `${DRIVE_UPLOAD_URL}/${fileId}?uploadType=media&fields=id,name,mimeType,modifiedTime,md5Checksum`;
+  const url = `${DRIVE_UPLOAD_URL}/${encodeURIComponent(fileId)}?uploadType=media&supportsAllDrives=true&fields=id,name,mimeType,modifiedTime,md5Checksum`;
   
   const response = await fetchWithAuth(url, token, {
     method: 'PATCH',
@@ -415,7 +415,7 @@ export async function deleteFile(token: string, fileId: string): Promise<void> {
     return;
   }
 
-  const url = `${DRIVE_API_URL}/${fileId}`;
+  const url = `${DRIVE_API_URL}/${encodeURIComponent(fileId)}?supportsAllDrives=true`;
   await fetchWithAuth(url, token, { method: 'DELETE' });
 }
 

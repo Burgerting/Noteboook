@@ -1,28 +1,5 @@
 import type { Config } from "@netlify/functions";
-
-function buildCorsHeaders(origin: string | null): Record<string, string> {
-  const allowedOrigins = new Set([
-    "https://pokeman-syncapp.netlify.app",
-    "https://burgerting.github.io",
-    "capacitor://localhost",
-    "https://localhost",
-    "http://localhost",
-  ]);
-  const isLocalhost = Boolean(origin && /^http:\/\/localhost(:\d+)?$/i.test(origin));
-  const allowOrigin =
-    origin && (allowedOrigins.has(origin.toLowerCase()) || isLocalhost)
-      ? origin
-      : "https://pokeman-syncapp.netlify.app";
-
-  return {
-    "Access-Control-Allow-Origin": allowOrigin,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Max-Age": "86400",
-    Vary: "Origin",
-    "Cache-Control": "no-store",
-  };
-}
+import { buildCorsHeaders, getEnvVar, isAllowedCorsOrigin, verifyGoogleBearerAuth } from "./_authCrypto.mts";
 
 const VALID_DOMAINS = new Set(["food", "kids_spots", "hotel", "shopping_other"]);
 
@@ -30,115 +7,42 @@ export default async (req: Request) => {
   const origin = req.headers.get("origin");
   const corsHeaders = buildCorsHeaders(origin);
 
+  if (origin && !isAllowedCorsOrigin(origin)) {
+    return Response.json({ ok: false, error: "不允許的來源網域" }, { status: 403, headers: corsHeaders });
+  }
+
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
 
-  const authHeader = req.headers.get("authorization") || "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-  if (!token) {
-    return Response.json(
-      { ok: false, error: "缺少登入驗證權杖" },
-      { status: 401, headers: corsHeaders }
-    );
-  }
+  const auth = await verifyGoogleBearerAuth(req, corsHeaders, "此帳號未獲授權使用 AI 地點分類");
+  if (!auth.ok) return auth.response;
 
-  try {
-    let verifiedEmail = "";
-    let tokenValid = false;
-    let tokenAud = "";
-
-    const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (userRes.ok) {
-      const userInfo = (await userRes.json()) as { email?: string };
-      verifiedEmail = (userInfo.email || "").trim().toLowerCase();
-      tokenValid = true;
-    } else {
-      const infoRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`
-      );
-      if (infoRes.ok) {
-        const info = (await infoRes.json()) as { email?: string; aud?: string; azp?: string };
-        verifiedEmail = (info.email || "").trim().toLowerCase();
-        tokenAud = (info.aud || info.azp || "").trim();
-        tokenValid = true;
-      }
-    }
-
-    if (!tokenValid) {
-      return Response.json(
-        { ok: false, error: "Google 登入已逾時，請重新授權後再試" },
-        { status: 401, headers: corsHeaders }
-      );
-    }
-
-    const allowListRaw = (process.env.ALLOWED_EMAILS || process.env.ALLOWED_RECEIPT_EMAILS || "").trim();
-    if (allowListRaw && verifiedEmail) {
-      const allowedEmails = new Set(
-        allowListRaw
-          .split(",")
-          .map((e) => e.trim().toLowerCase())
-          .filter(Boolean)
-      );
-      if (!allowedEmails.has(verifiedEmail)) {
-        return Response.json(
-          { ok: false, error: "此帳號未獲授權使用 AI 地點分類" },
-          { status: 403, headers: corsHeaders }
-        );
-      }
-    } else if (!verifiedEmail) {
-      const allowedClients = [
-        process.env.GOOGLE_CLIENT_ID || "",
-        process.env.GOOGLE_ANDROID_CLIENT_ID || "",
-      ]
-        .map((c) => c.trim())
-        .filter(Boolean);
-      if (!tokenAud || allowedClients.length === 0 || !allowedClients.includes(tokenAud)) {
-        return Response.json(
-          { ok: false, error: "此帳號未獲授權使用 AI 地點分類" },
-          { status: 403, headers: corsHeaders }
-        );
-      }
-    }
-  } catch {
-    return Response.json(
-      { ok: false, error: "無法驗證 Google 登入狀態" },
-      { status: 401, headers: corsHeaders }
-    );
-  }
-
-  const geminiApiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const geminiApiKey = getEnvVar("GEMINI_API_KEY");
   if (!geminiApiKey) {
-    return Response.json(
-      { ok: false, error: "伺服器尚未設定 GEMINI_API_KEY" },
-      { status: 503, headers: corsHeaders }
-    );
+    return Response.json({ ok: false, error: "伺服器尚未設定 GEMINI_API_KEY" }, { status: 503, headers: corsHeaders });
   }
 
-  let body: { items?: Array<{ id?: string; name: string; listName?: string }> };
+  let body: { items?: unknown };
   try {
-    body = (await req.json()) as typeof body;
+    const raw = (await req.json()) as unknown;
+    if (!raw || typeof raw !== "object") {
+      return Response.json({ ok: false, error: "無效的請求格式" }, { status: 400, headers: corsHeaders });
+    }
+    body = raw as typeof body;
   } catch {
-    return Response.json(
-      { ok: false, error: "無效的請求格式" },
-      { status: 400, headers: corsHeaders }
-    );
+    return Response.json({ ok: false, error: "無效的請求格式" }, { status: 400, headers: corsHeaders });
   }
 
-  const items = Array.isArray(body.items) ? body.items.slice(0, 150) : [];
-  if (items.length === 0) {
-    return Response.json(
-      { ok: false, error: "缺少待分類清單項目" },
-      { status: 400, headers: corsHeaders }
-    );
+  const rawItems = Array.isArray(body.items) ? body.items.slice(0, 150) : [];
+  if (rawItems.length === 0) {
+    return Response.json({ ok: false, error: "缺少待分類清單項目" }, { status: 400, headers: corsHeaders });
   }
 
-  const indexedInput = items.map((it, idx) => ({
+  const indexedInput = rawItems.map((it: any, idx: number) => ({
     idx,
-    name: (it.name || "").trim(),
-    listName: (it.listName || "").trim(),
+    name: typeof it?.name === "string" ? it.name.trim().slice(0, 120) : "",
+    listName: typeof it?.listName === "string" ? it.listName.trim().slice(0, 80) : "",
   }));
 
   const prompt = [
@@ -161,7 +65,7 @@ export default async (req: Request) => {
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
       {
         method: "POST",
-        signal: AbortSignal.timeout(22000),
+        signal: AbortSignal.timeout(9500),
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": geminiApiKey,
@@ -171,37 +75,47 @@ export default async (req: Request) => {
           generationConfig: {
             responseMimeType: "application/json",
             temperature: 0.1,
+            maxOutputTokens: 4096,
           },
         }),
       }
     );
 
     if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
-      console.error("Gemini classify error:", geminiRes.status, errText);
-      return Response.json(
-        { ok: false, error: "AI 分類服務暫時無法使用" },
-        { status: 502, headers: corsHeaders }
-      );
+      console.error("Gemini classify HTTP error:", geminiRes.status);
+      return Response.json({ ok: false, error: "AI 分類服務暫時無法使用" }, { status: 502, headers: corsHeaders });
     }
 
     const geminiJson = (await geminiRes.json()) as any;
-    const rawText = String(geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || "[]")
+    const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (typeof rawText !== "string" || !rawText.trim()) {
+      return Response.json({ ok: false, error: "AI 分類未回傳有效結果" }, { status: 502, headers: corsHeaders });
+    }
+
+    const cleanedText = rawText
       .trim()
       .replace(/^```(?:json)?\s*\n?/i, "")
       .replace(/\n?\s*```$/, "");
-    const parsedArr = JSON.parse(rawText);
-    const byIdx = new Map<number, { domain: string; country: string; subCategory: string }>();
 
-    if (Array.isArray(parsedArr)) {
-      for (const row of parsedArr) {
-        if (typeof row?.idx === "number") {
-          byIdx.set(row.idx, {
-            domain: VALID_DOMAINS.has(row.domain) ? row.domain : "food",
-            country: (row.country || "台灣").trim() || "台灣",
-            subCategory: (row.subCategory || "其他").trim() || "其他",
-          });
-        }
+    let parsedArr: unknown;
+    try {
+      parsedArr = JSON.parse(cleanedText);
+    } catch {
+      return Response.json({ ok: false, error: "AI 分類結果解析失敗" }, { status: 502, headers: corsHeaders });
+    }
+
+    if (!Array.isArray(parsedArr)) {
+      return Response.json({ ok: false, error: "AI 分類格式異常" }, { status: 502, headers: corsHeaders });
+    }
+
+    const byIdx = new Map<number, { domain: string; country: string; subCategory: string }>();
+    for (const row of parsedArr as any[]) {
+      if (typeof row?.idx === "number") {
+        const domain = typeof row.domain === "string" && VALID_DOMAINS.has(row.domain) ? row.domain : "food";
+        const country = typeof row.country === "string" && row.country.trim() ? row.country.trim().slice(0, 30) : "台灣";
+        const subCategory =
+          typeof row.subCategory === "string" && row.subCategory.trim() ? row.subCategory.trim().slice(0, 30) : "其他";
+        byIdx.set(row.idx, { domain, country, subCategory });
       }
     }
 
@@ -209,23 +123,16 @@ export default async (req: Request) => {
       const hit = byIdx.get(it.idx);
       return {
         idx: it.idx,
-        name: it.name,
         domain: hit?.domain || "food",
         country: hit?.country || "台灣",
         subCategory: hit?.subCategory || "其他",
       };
     });
 
-    return Response.json(
-      { ok: true, results },
-      { status: 200, headers: corsHeaders }
-    );
+    return Response.json({ ok: true, results }, { headers: corsHeaders });
   } catch (err) {
-    console.error("classify-places failed:", err);
-    return Response.json(
-      { ok: false, error: "解析 AI 分類結果失敗" },
-      { status: 500, headers: corsHeaders }
-    );
+    console.error("classify-places error:", err instanceof Error ? err.message : "unknown");
+    return Response.json({ ok: false, error: "地點分類過程發生錯誤" }, { status: 500, headers: corsHeaders });
   }
 };
 

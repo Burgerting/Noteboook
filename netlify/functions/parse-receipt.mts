@@ -1,28 +1,13 @@
 import type { Config } from "@netlify/functions";
+import { buildCorsHeaders, getEnvVar, isAllowedCorsOrigin, verifyGoogleBearerAuth } from "./_authCrypto.mts";
 
-function buildCorsHeaders(origin: string | null): Record<string, string> {
-  const allowedOrigins = new Set([
-    "https://pokeman-syncapp.netlify.app",
-    "https://burgerting.github.io",
-    "capacitor://localhost",
-    "https://localhost",
-    "http://localhost",
-  ]);
-  const isLocalhost = Boolean(origin && /^http:\/\/localhost(:\d+)?$/i.test(origin));
-  const allowOrigin =
-    origin && (allowedOrigins.has(origin.toLowerCase()) || isLocalhost)
-      ? origin
-      : "https://pokeman-syncapp.netlify.app";
-
-  return {
-    "Access-Control-Allow-Origin": allowOrigin,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Max-Age": "86400",
-    Vary: "Origin",
-    "Cache-Control": "no-store",
-  };
-}
+const ALLOWED_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+]);
 
 function normalizeRocOrDate(rawDate: string): string {
   const s = (rawDate || "").trim();
@@ -42,87 +27,18 @@ export default async (req: Request) => {
   const origin = req.headers.get("origin");
   const corsHeaders = buildCorsHeaders(origin);
 
+  if (origin && !isAllowedCorsOrigin(origin)) {
+    return Response.json({ ok: false, error: "不允許的來源網域" }, { status: 403, headers: corsHeaders });
+  }
+
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
 
-  const authHeader = req.headers.get("authorization") || "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-  if (!token) {
-    return Response.json(
-      { ok: false, error: "缺少登入驗證權杖" },
-      { status: 401, headers: corsHeaders }
-    );
-  }
+  const auth = await verifyGoogleBearerAuth(req, corsHeaders, "此帳號未獲授權使用 AI 發票辨識");
+  if (!auth.ok) return auth.response;
 
-  // Verify Google OAuth access token (userinfo first, fallback to tokeninfo)
-  try {
-    let verifiedEmail = "";
-    let tokenValid = false;
-    let tokenAud = "";
-
-    const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (userRes.ok) {
-      const userInfo = (await userRes.json()) as { email?: string };
-      verifiedEmail = (userInfo.email || "").trim().toLowerCase();
-      tokenValid = true;
-    } else {
-      const infoRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`
-      );
-      if (infoRes.ok) {
-        const info = (await infoRes.json()) as { email?: string; aud?: string; azp?: string };
-        verifiedEmail = (info.email || "").trim().toLowerCase();
-        tokenAud = (info.aud || info.azp || "").trim();
-        tokenValid = true;
-      }
-    }
-
-    if (!tokenValid) {
-      return Response.json(
-        { ok: false, error: "Google 登入已逾時，請重新授權後再試" },
-        { status: 401, headers: corsHeaders }
-      );
-    }
-
-    const allowListRaw = (process.env.ALLOWED_EMAILS || process.env.ALLOWED_RECEIPT_EMAILS || "").trim();
-    if (allowListRaw && verifiedEmail) {
-      const allowedEmails = new Set(
-        allowListRaw
-          .split(",")
-          .map((e) => e.trim().toLowerCase())
-          .filter(Boolean)
-      );
-      if (!allowedEmails.has(verifiedEmail)) {
-        return Response.json(
-          { ok: false, error: "此帳號未獲授權使用 AI 發票辨識" },
-          { status: 403, headers: corsHeaders }
-        );
-      }
-    } else if (!verifiedEmail) {
-      const allowedClients = [
-        process.env.GOOGLE_CLIENT_ID || "",
-        process.env.GOOGLE_ANDROID_CLIENT_ID || "",
-      ]
-        .map((c) => c.trim())
-        .filter(Boolean);
-      if (!tokenAud || allowedClients.length === 0 || !allowedClients.includes(tokenAud)) {
-        return Response.json(
-          { ok: false, error: "此帳號未獲授權使用 AI 發票辨識" },
-          { status: 403, headers: corsHeaders }
-        );
-      }
-    }
-  } catch {
-    return Response.json(
-      { ok: false, error: "無法驗證 Google 登入狀態" },
-      { status: 401, headers: corsHeaders }
-    );
-  }
-
-  const geminiApiKey = (process.env.GEMINI_API_KEY || "").trim();
+  const geminiApiKey = getEnvVar("GEMINI_API_KEY");
   if (!geminiApiKey) {
     return Response.json(
       { ok: false, error: "伺服器尚未設定 GEMINI_API_KEY，暫時無法自動辨識" },
@@ -130,41 +46,48 @@ export default async (req: Request) => {
     );
   }
 
-  let body: { imageBase64?: string; mimeType?: string; categories?: string[] };
+  let body: { imageBase64?: unknown; mimeType?: unknown; categories?: unknown };
   try {
-    body = (await req.json()) as typeof body;
+    const raw = (await req.json()) as unknown;
+    if (!raw || typeof raw !== "object") {
+      return Response.json({ ok: false, error: "無效的請求格式" }, { status: 400, headers: corsHeaders });
+    }
+    body = raw as typeof body;
   } catch {
-    return Response.json(
-      { ok: false, error: "無效的請求格式" },
-      { status: 400, headers: corsHeaders }
-    );
+    return Response.json({ ok: false, error: "無效的請求格式" }, { status: 400, headers: corsHeaders });
   }
 
-  const imageBase64 = (body.imageBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
-  const mimeType = (body.mimeType || "image/jpeg").trim();
+  const imageBase64 = typeof body.imageBase64 === "string" ? body.imageBase64.trim() : "";
+  const mimeType = typeof body.mimeType === "string" ? body.mimeType.trim().toLowerCase() : "image/jpeg";
   if (!imageBase64) {
-    return Response.json(
-      { ok: false, error: "缺少圖片資料" },
-      { status: 400, headers: corsHeaders }
-    );
+    return Response.json({ ok: false, error: "缺少發票照片內容" }, { status: 400, headers: corsHeaders });
   }
-  if (imageBase64.length > 8_000_000) {
-    return Response.json(
-      { ok: false, error: "圖片檔案過大，請壓縮後再試" },
-      { status: 413, headers: corsHeaders }
-    );
+  if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
+    return Response.json({ ok: false, error: "不支援的圖片格式" }, { status: 400, headers: corsHeaders });
+  }
+  if (imageBase64.length > 5_500_000) {
+    return Response.json({ ok: false, error: "發票照片檔案過大，請縮小後再試" }, { status: 413, headers: corsHeaders });
   }
 
-  const categories = Array.isArray(body.categories) && body.categories.length > 0
+  const defaultCats = [
+    "吃飯", "生活", "交通", "社交", "衣著", "設備", "旅遊",
+    "小孩", "玩具", "房租", "貸款", "醫療", "保險", "訂閱", "雜支",
+  ];
+  const rawCats = Array.isArray(body.categories)
     ? body.categories
-    : ["吃飯", "生活", "交通", "社交", "衣著", "設備", "旅遊", "小孩", "玩具", "醫療", "雜支"];
+        .filter((c): c is string => typeof c === "string")
+        .map((c) => c.trim().slice(0, 30))
+        .filter(Boolean)
+        .slice(0, 30)
+    : [];
+  const categories = rawCats.length > 0 ? rawCats : defaultCats;
 
   const prompt = [
-    "請辨識這張台灣發票、收據或消費明細照片，回傳嚴格 JSON 物件，欄位如下：",
-    '- "amount": 實付總金額（純整數數字，找不到請填 0）',
-    '- "date": 消費日期（西元 YYYY-MM-DD 格式，若看到民國年如 115/12/17 請換算成 2026-12-17；找不到請填 ""）',
-    `- "category": 從以下分類中選最合適的一個：${categories.join("、")}`,
-    '- "merchant": 店家或賣場名稱（找不到請填 ""）',
+    "你是一個精準的台灣與日本發票／收據辨識助手。請從這張發票或收據照片中擷取資訊，並只回傳嚴格的 JSON 物件（不要多餘文字）：",
+    '- "amount": 實付總金額（純數字整數，例如 150；若找不到請填 0）',
+    '- "date": 消費日期（西元 YYYY-MM-DD 格式；若為民國年如 115/12/17 請換算為 2026-12-17；找不到請填 ""）',
+    `- "category": 從以下分類中選擇最合適的一個：${categories.join("、")}`,
+    '- "merchant": 店家名稱（找不到請填 ""）',
     '- "invoiceNo": 台灣統一發票號碼（例如 AB-12345678，沒有請填 ""）',
     '- "itemsSummary": 主要購買品項簡短摘要（例如「便當、紅茶」，沒有請填 ""）',
   ].join("\n");
@@ -174,7 +97,7 @@ export default async (req: Request) => {
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
       {
         method: "POST",
-        signal: AbortSignal.timeout(22000),
+        signal: AbortSignal.timeout(9500),
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": geminiApiKey,
@@ -191,69 +114,64 @@ export default async (req: Request) => {
           generationConfig: {
             responseMimeType: "application/json",
             temperature: 0.1,
+            maxOutputTokens: 2048,
           },
         }),
       }
     );
 
     if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
-      console.error("Gemini API error:", geminiRes.status, errText);
-      return Response.json(
-        { ok: false, error: "AI 辨識服務暫時無法使用" },
-        { status: 502, headers: corsHeaders }
-      );
+      console.error("Gemini API HTTP error:", geminiRes.status);
+      return Response.json({ ok: false, error: "AI 辨識服務暫時無法使用" }, { status: 502, headers: corsHeaders });
     }
 
     const geminiJson = (await geminiRes.json()) as any;
-    const rawText = String(geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || "{}")
+    const candidate = geminiJson?.candidates?.[0];
+    const rawText = candidate?.content?.parts?.[0]?.text;
+    if (typeof rawText !== "string" || !rawText.trim()) {
+      return Response.json({ ok: false, error: "AI 辨識未回傳有效結果" }, { status: 502, headers: corsHeaders });
+    }
+
+    const cleanedText = rawText
       .trim()
       .replace(/^```(?:json)?\s*\n?/i, "")
       .replace(/\n?\s*```$/, "");
-    const parsed = JSON.parse(rawText) as {
-      amount?: number;
-      date?: string;
-      category?: string;
-      merchant?: string;
-      invoiceNo?: string;
-      itemsSummary?: string;
-    };
+
+    let parsed: Record<string, unknown>;
+    try {
+      const obj = JSON.parse(cleanedText);
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+        return Response.json({ ok: false, error: "AI 辨識格式異常" }, { status: 502, headers: corsHeaders });
+      }
+      parsed = obj as Record<string, unknown>;
+    } catch {
+      return Response.json({ ok: false, error: "AI 辨識結果解析失敗" }, { status: 502, headers: corsHeaders });
+    }
 
     const amount = Number.isFinite(Number(parsed.amount)) ? Math.max(0, Math.round(Number(parsed.amount))) : 0;
-    const date = normalizeRocOrDate(parsed.date || "");
-    const merchant = (parsed.merchant || "").trim();
-    const invoiceNo = (parsed.invoiceNo || "").trim();
-    const itemsSummary = (parsed.itemsSummary || "").trim();
-    const category = categories.includes((parsed.category || "").trim())
-      ? (parsed.category || "").trim()
-      : categories[0];
+    const date = typeof parsed.date === "string" ? normalizeRocOrDate(parsed.date) : "";
+    const merchant = typeof parsed.merchant === "string" ? parsed.merchant.trim() : "";
+    const invoiceNo = typeof parsed.invoiceNo === "string" ? parsed.invoiceNo.trim() : "";
+    const itemsSummary = typeof parsed.itemsSummary === "string" ? parsed.itemsSummary.trim() : "";
+    const rawCategory = typeof parsed.category === "string" ? parsed.category.trim() : "";
+    const category = categories.includes(rawCategory) ? rawCategory : categories[0] || "雜支";
 
     const noteParts = [merchant, itemsSummary].filter(Boolean);
     let note = noteParts.join(" - ");
     if (invoiceNo) {
-      note = note ? `${note} (${invoiceNo})` : invoiceNo;
+      note = note ? `${note} (${invoiceNo})` : `發票 ${invoiceNo}`;
     }
 
     return Response.json(
       {
         ok: true,
-        result: {
-          amount,
-          date,
-          category,
-          merchant,
-          invoiceNo,
-          note,
-        },
+        result: { amount, date, category, merchant, invoiceNo, note },
       },
-      { status: 200, headers: corsHeaders }
+      { headers: corsHeaders }
     );
   } catch (err) {
-    console.error("parse-receipt failed:", err);
-    return Response.json(
-      { ok: false, error: "解析發票內容時發生錯誤" },
-      { status: 500, headers: corsHeaders }
-    );
+    console.error("parse-receipt error:", err instanceof Error ? err.message : "unknown");
+    return Response.json({ ok: false, error: "發票辨識過程發生錯誤" }, { status: 500, headers: corsHeaders });
   }
 };
 
